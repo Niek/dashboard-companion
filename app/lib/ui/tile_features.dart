@@ -14,16 +14,141 @@ class TileFeature extends StatelessWidget {
     required this.type,
     required this.presenter,
     required this.send,
+    this.controls,
   });
   final String type;
   final EntityPresenter presenter;
   final Send send;
+  final List? controls;
 
   @override
   Widget build(BuildContext context) {
     final p = presenter;
     bool allows(String service, [Map<String, dynamic> data = const {}]) =>
         allowedService(p.id, p.entity, service, data);
+    if (p.domain == 'media_player' && type.startsWith('media-player-')) {
+      final muted = p.attrs['is_volume_muted'];
+      final level = p.attrs['volume_level'];
+      final knownLevel =
+          level is num && level.isFinite && level >= 0 && level <= 1;
+      final slider =
+          knownLevel && allows('volume_set', {'volume_level': level});
+      final mute =
+          muted is bool && allows('volume_mute', {'is_volume_muted': !muted})
+          ? IconButton(
+              tooltip: muted ? 'Unmute' : 'Mute',
+              onPressed: () => send('volume_mute', {'is_volume_muted': !muted}),
+              icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
+            )
+          : null;
+      Widget button(
+        String service,
+        String tooltip,
+        IconData icon, {
+        bool main = false,
+      }) {
+        void press() => send(service, {});
+        return main
+            ? IconButton.filled(
+                tooltip: tooltip,
+                onPressed: press,
+                icon: Icon(icon),
+              )
+            : IconButton(tooltip: tooltip, onPressed: press, icon: Icon(icon));
+      }
+
+      if (type == 'media-player-playback') {
+        bool show(String service) =>
+            allows(service) &&
+            (controls == null ||
+                controls!.contains(service) ||
+                (service == 'media_play' || service == 'media_pause') &&
+                    controls!.contains('media_play_pause'));
+        return Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            if (show('media_previous_track'))
+              button(
+                'media_previous_track',
+                'Previous track',
+                Icons.skip_previous,
+              ),
+            if (show('media_play'))
+              button('media_play', 'Play', Icons.play_arrow, main: true),
+            if (show('media_pause'))
+              button('media_pause', 'Pause', Icons.pause, main: true),
+            if (show('media_stop') &&
+                (controls != null ||
+                    !show('media_pause') && !show('media_play')))
+              button('media_stop', 'Stop', Icons.stop),
+            if (show('media_next_track'))
+              button('media_next_track', 'Next track', Icons.skip_next),
+            if (controls != null) ...[
+              if (show('volume_down'))
+                button('volume_down', 'Volume down', Icons.remove),
+              if (controls!.contains('volume_mute')) ?mute,
+              if (show('volume_up'))
+                button('volume_up', 'Volume up', Icons.add),
+            ],
+          ],
+        );
+      }
+      if (type == 'media-player-volume-slider' && slider) {
+        return Row(
+          children: [
+            ?mute,
+            Expanded(
+              child: Semantics(
+                label: 'Volume',
+                child: LiveSlider(
+                  min: 0,
+                  max: 100,
+                  current: level * 100.0,
+                  submit: (value) =>
+                      send('volume_set', {'volume_level': value / 100}),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+      if (type == 'media-player-volume-buttons' ||
+          type == 'media-player-volume-slider') {
+        final step = allows('volume_up');
+        if (!step && !slider && mute == null) return const SizedBox.shrink();
+        Widget adjust(bool up) {
+          final service = up ? 'volume_up' : 'volume_down';
+          final tooltip = up ? 'Volume up' : 'Volume down';
+          final icon = up ? Icons.add : Icons.remove;
+          if (step) return button(service, tooltip, icon);
+          // Some players only accept absolute levels.
+          final target = ((level * 100).round() + (up ? 5 : -5)).clamp(0, 100);
+          return IconButton(
+            tooltip: tooltip,
+            icon: Icon(icon),
+            onPressed: target / 100 == level
+                ? null
+                : () => send('volume_set', {'volume_level': target / 100}),
+          );
+        }
+
+        return Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (step || slider) adjust(false),
+            if (mute != null)
+              mute
+            else if (knownLevel)
+              Text(
+                '${(level * 100).round()}%',
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            if (step || slider) adjust(true),
+          ],
+        );
+      }
+    }
     if (type == 'toggle' && allows('toggle')) {
       return Switch(value: p.active, onChanged: (_) => send('toggle', {}));
     }

@@ -9,6 +9,9 @@ const supportedFeatures = {
   'cover-position',
   'cover-open-close',
   'light-brightness',
+  'media-player-playback',
+  'media-player-volume-slider',
+  'media-player-volume-buttons',
 };
 
 List<dynamic> conditions(Json node, [List<dynamic> parent = const []]) => [
@@ -74,6 +77,10 @@ class CardNormalizer {
     'entity',
     'entities',
     'markdown',
+    'picture',
+    'picture-entity',
+    'picture-glance',
+    'media-control',
   };
 
   List<NormalizedCard> cards(
@@ -110,10 +117,16 @@ class CardNormalizer {
             !(readOnly && dynamicValue(source['filter']))
         ? AutoEntities.parse(source)
         : null;
-    final known = _known.contains(original) || auto != null;
+    final mini = original == 'custom:mini-media-player';
+    final known = mini || _known.contains(original) || auto != null;
     final locked = readOnly || !known || source['read_only'] == true;
     final issues = <String>[];
-    var kind = original;
+    var kind = mini ? 'media-control' : original;
+    if (mini) issues.add('Uses standard media controls');
+    if (kind == 'picture-glance') {
+      issues.add('Entities shown as read-only rows');
+    }
+    if (source['camera_view'] == 'live') issues.add('Still image only');
     if (!known) {
       kind = switch (original) {
         'custom:auto-entities' => 'placeholder',
@@ -129,7 +142,10 @@ class CardNormalizer {
       issues.add('Unsupported type, controls disabled');
     }
     final content = source['content'];
-    if (['tile', 'entity'].contains(kind) && id.isEmpty ||
+    if (['tile', 'entity', 'picture-entity'].contains(kind) && id.isEmpty ||
+        kind == 'media-control' &&
+            !RegExp(r'^media_player\.[a-z0-9_]+$').hasMatch(id) ||
+        kind == 'picture' && label(source['image']).isEmpty ||
         kind == 'markdown' &&
             (content is! String ||
                 content.contains('[[[') ||
@@ -146,7 +162,16 @@ class CardNormalizer {
     if (readOnly) issues.add('Read-only parent');
     for (final field in source.keys.where(gestures.contains)) {
       if (!validAction(source[field]) ||
-          !['tile', 'shortcut', 'button', 'entity', 'heading'].contains(kind) ||
+          ![
+            'tile',
+            'shortcut',
+            'button',
+            'entity',
+            'heading',
+            'picture',
+            'picture-entity',
+            'media-control',
+          ].contains(kind) ||
           (field.startsWith('icon_') && kind != 'tile')) {
         issues.add(field);
       }
@@ -173,7 +198,8 @@ class CardNormalizer {
       if (source.containsKey(key)) issues.add(key);
     }
     final rows = <CardSpec>[];
-    if (kind == 'entities' && source['entities'] is List) {
+    if ((kind == 'entities' || kind == 'picture-glance') &&
+        source['entities'] is List) {
       for (final item in source['entities']) {
         final row = item is String ? <String, dynamic>{'entity': item} : item;
         if (row is! Json || row['entity'] is! String) {
@@ -191,7 +217,8 @@ class CardNormalizer {
         rows.add(
           CardSpec(
             row['entity'],
-            inheritedReadOnly: locked || row.containsKey('type'),
+            inheritedReadOnly:
+                locked || kind == 'picture-glance' || row.containsKey('type'),
             options: {
               ...row,
               'type': 'entities',

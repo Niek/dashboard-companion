@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import '../../lovelace/areas_dashboard.dart';
 import '../../state/entity_store.dart';
 import '../../state/registry_store.dart';
 import '../models/entity.dart';
 import '../timing.dart';
+import 'dashboard_images.dart';
 import 'endpoint.dart';
 
 class HaFailure implements Exception {
@@ -62,6 +64,32 @@ class HaClient {
   void Function()? onDisconnect;
   EntityStore store = EntityStore();
   final _http = UpgradeClient();
+  DashboardImages? _images;
+
+  Future<String> _resolveImage(String source) async {
+    final media = source.startsWith('media-source://');
+    final result = media
+        ? await _send(
+            'media_source/resolve_media',
+            args: {'media_content_id': source},
+          )
+        : await _send('auth/sign_path', args: {'path': source, 'expires': 30});
+    return result[media ? 'url' : 'path'] as String;
+  }
+
+  Future<Uint8List> loadImage(String source) async {
+    final images = _images;
+    if (closed || images == null || switching || needsReload) {
+      throw const HaFailure('Image unavailable.');
+    }
+    try {
+      return await images.load(source);
+    } catch (_) {
+      // Network exceptions can contain signed URLs.
+      throw const HaFailure('Image unavailable.');
+    }
+  }
+
   final _pending = <int, Completer<dynamic>>{};
   final _events = <int, void Function(Json)>{};
   Completer<void>? _authenticating;
@@ -232,6 +260,11 @@ class HaClient {
       );
       await ready.future.timeout(_timeout);
       _authenticating = null;
+      _images = DashboardImages(
+        Uri.parse(server.trim()),
+        _resolveImage,
+        (id) => store[id] != null && registry.visible(id),
+      );
       DashboardTiming.mark('auth');
       _ping = Timer.periodic(const Duration(seconds: 30), (_) async {
         try {
@@ -596,6 +629,7 @@ class HaClient {
     _ping?.cancel();
     _debounce?.cancel();
     if (!_snapshot.isCompleted) _snapshot.complete();
+    _images?.close();
     _http.close(force: true);
     unawaited(_socket?.close());
     final ready = _authenticating;

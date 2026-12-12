@@ -1,16 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/client/ha_client.dart';
 import '../lovelace/action_runner.dart';
 import '../lovelace/entity_presenter.dart';
+import 'dashboard_image.dart';
+import 'media_player.dart';
 import 'tile_features.dart';
 
 class MoreInfo extends StatelessWidget {
   const MoreInfo({
     super.key,
+    required this.client,
     required this.presenter,
     required this.canWrite,
     required this.send,
   });
+  final HaClient client;
   final EntityPresenter presenter;
   final bool canWrite;
   final Send send;
@@ -124,7 +129,22 @@ class MoreInfo extends StatelessWidget {
         Text(p.value, style: theme.textTheme.headlineSmall),
         Text('Changed $elapsed', style: theme.textTheme.bodySmall),
         const SizedBox(height: 16),
-        ?_control(),
+        if (p.domain == 'media_player')
+          MediaPlayer(
+            presenter: p,
+            client: client,
+            send: canWrite ? send : null,
+          )
+        else ...[
+          if (entityImage(p).isNotEmpty)
+            DashboardImage(
+              client: client,
+              source: entityImage(p),
+              snapshot: p.domain == 'camera',
+              revision: p.domain == 'image' ? p.state : null,
+            ),
+          ?_control(),
+        ],
         if (!canWrite) const Text('Read-only'),
         const Divider(),
         ExpansionTile(

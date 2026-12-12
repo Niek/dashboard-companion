@@ -78,6 +78,9 @@ class AutoEntities {
                 'button',
                 'entity',
                 'shortcut',
+                'picture-entity',
+                'media-control',
+                'custom:mini-media-player',
               ].contains(options['type']))) {
         _unsupported();
       }
@@ -147,7 +150,7 @@ class AutoEntities {
             ? <String, dynamic>{'entity': item.trim()}
             : _map(item);
         // A picture has no entity of its own. Use only its explicit
-        // more-info target for the native read-only status fallback.
+        // more-info target for visibility and a read-only detail sheet.
         final tap = row['tap_action'];
         final picture = parameter == 'cards' && row['type'] == 'picture';
         final id = picture
@@ -168,6 +171,8 @@ class AutoEntities {
                   'shortcut',
                   'picture',
                   'picture-entity',
+                  'media-control',
+                  'custom:mini-media-player',
                 ].contains(row['type']))) {
           _unsupported();
         }

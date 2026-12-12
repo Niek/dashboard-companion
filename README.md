@@ -32,9 +32,26 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 ## Using the dashboard
 
 - **View or control a device.** Tap a tile for details or tap its icon to toggle a supported device. Lovelace cards can override these gestures.
+- **View an image.** Tap a picture or its full-screen icon, then pinch to zoom and drag to pan. A configured tap action takes precedence. Open a camera or image tile in Home to see its picture. Use the refresh button on a camera snapshot to get a new still.
+- **Control music.** Use the − and + buttons beside the playback controls to adjust volume. Tap the player name for a precise volume slider when supported. The card shows artwork, track and artist when available.
 - **Browse an Areas dashboard.** Select it by its Home Assistant name, then tap a room to see its controls grouped by type. The native layout respects hidden areas, hidden entities and your saved ordering. Use Back to return to the floor overview.
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.
 - **Recover a missing or unsupported dashboard.** Choose **Open native Home** to save Home as your new default. Home may show more devices than a custom dashboard. Your Home Assistant account determines what you can access.
+
+### Which picture and music cards work?
+
+Lovelace supports `picture`, `picture-entity` and `picture-glance` with still images. Glance entities appear as read-only rows. Images must come from the connected Home Assistant server, such as `/local/`, uploaded images, local media or Home Assistant image proxies. External image hosts, redirects and live camera streams are unsupported.
+
+Use `media-control` for the music player. The app displays `custom:mini-media-player` as a standard player and ignores its custom options. Tiles also support `media-player-playback`, `media-player-volume-slider` and `media-player-volume-buttons`.
+
+```yaml
+type: vertical-stack
+cards:
+  - type: picture
+    image: /local/kitchen.jpg
+  - type: media-control
+    entity: media_player.kitchen
+```
 
 ### Can I use `custom:auto-entities`?
 
@@ -56,7 +73,7 @@ show_empty: false
 
 You can include or exclude entities by domain, entity ID, name, state, attributes or area. The app supports `*` wildcards, numeric comparisons, `and`, `or`, `not`, sorting, limits, `unique` and an `else` card. Unsupported filters, including regular expressions and labels, show **Unavailable** to avoid displaying unintended entities.
 
-Home Assistant renders `filter.template` on the server. It can return entity IDs or a list of supported rows or cards. Template results are read-only. Picture cards with a `more-info` target show that entity’s status without loading the image.
+Home Assistant renders `filter.template` on the server. It can return entity IDs or a list of supported rows or cards. Template results are read-only. Template-generated picture cards need a visible `more-info` target.
 
 ### What happens if the connection drops?
 

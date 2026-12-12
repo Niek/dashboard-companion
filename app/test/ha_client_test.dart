@@ -30,8 +30,14 @@ void main() {
     String? preference = 'lovelace',
     bool reject = false,
     bool empty = false,
+    void Function(HttpRequest)? image,
   }) {
     server.listen((request) async {
+      if (request.uri.path != '/api/websocket' && image != null) {
+        image(request);
+        await request.response.close();
+        return;
+      }
       expect(request.uri.path, '/api/websocket');
       final socket = await WebSocketTransformer.upgrade(request);
       socket.add(jsonEncode(frames.first));
@@ -51,6 +57,14 @@ void main() {
           'result': value,
         };
         switch (command['type']) {
+          case 'auth/sign_path':
+            socket.add(
+              jsonEncode(result({'path': '${command['path']}?authSig=short'})),
+            );
+          case 'media_source/resolve_media':
+            socket.add(
+              jsonEncode(result({'url': '/api/image/serve/photo/original'})),
+            );
           case 'get_panels':
             socket.add(
               jsonEncode(
@@ -106,6 +120,100 @@ void main() {
     'test-only',
     allowLocalHttp: true,
     selected: selected,
+  );
+
+  test(
+    'images use the selected origin, signed paths and no bearer token',
+    () async {
+      final urls = <String>[];
+      serve(
+        image: (request) {
+          expect(request.headers.value('authorization'), isNull);
+          urls.add(request.uri.toString());
+          request.response.headers.contentType = ContentType('image', 'png');
+          request.response.add([1, 2, 3]);
+        },
+      );
+      await login();
+      client.registry.available = true;
+      client.store.apply({
+        'a': {
+          'camera.door': {'s': 'idle', 'c': 'x', 'lc': 1},
+        },
+      });
+      for (final source in [
+        '/local/logo.png',
+        'media-source://image_upload/photo',
+        '/api/camera_proxy/camera.door',
+        '$origin/api/camera_proxy/camera.door?token=short',
+      ]) {
+        expect(await client.loadImage(source), [1, 2, 3]);
+      }
+      expect(urls, [
+        '/local/logo.png',
+        '/api/image/serve/photo/original?authSig=short',
+        '/api/camera_proxy/camera.door?authSig=short',
+        '/api/camera_proxy/camera.door?token=short',
+      ]);
+      expect(
+        commands.where((c) => c['type'] == 'auth/sign_path'),
+        hasLength(2),
+      );
+      expect(
+        commands
+            .where((c) => c['type'] == 'media_source/resolve_media')
+            .single['media_content_id'],
+        'media-source://image_upload/photo',
+      );
+      client.close();
+      await expectLater(
+        client.loadImage('/local/logo.png'),
+        throwsA(isA<HaFailure>()),
+      );
+    },
+  );
+
+  test(
+    'images reject hidden proxies, foreign origins, redirects and non-images',
+    () async {
+      final requests = <String>[];
+      serve(
+        image: (request) {
+          requests.add(request.uri.path);
+          if (request.uri.path == '/local/redirect') {
+            request.response.statusCode = HttpStatus.found;
+            request.response.headers.set('location', '/local/followed');
+          } else {
+            request.response.headers.contentType = ContentType.html;
+            request.response.write('not an image');
+          }
+        },
+      );
+      await login();
+      client.registry.available = true;
+      client.registry.entities['camera.door'] = {'hb': true};
+      client.store.apply({
+        'a': {
+          'camera.door': {'s': 'idle', 'c': 'x', 'lc': 1},
+        },
+      });
+      for (final source in [
+        'https://other.invalid/local/logo.png',
+        '//other.invalid/local/logo.png',
+        'file:///local/logo.png',
+        '/api/camera_proxy/camera.door?token=short',
+        '/api/camera_proxy/camera.missing',
+        '/api/camera_proxy_stream/camera.door',
+        '/local/../api/states',
+        '/api/services',
+        '/local/redirect',
+        '/local/html',
+      ]) {
+        await expectLater(client.loadImage(source), throwsA(isA<HaFailure>()));
+      }
+      expect(requests, ['/local/redirect', '/local/html']);
+      expect(commands.where((c) => c['type'] == 'auth/sign_path'), isEmpty);
+    },
   );
 
   test(

@@ -30,6 +30,7 @@ String? _group(String id, Entity entity) => switch (domainOf(id)) {
   'script' || 'scene' || 'automation' => 'actions',
   'vacuum' ||
   'lawn_mower' ||
+  'image' ||
   'valve' ||
   'switch' ||
   'button' ||
@@ -217,7 +218,11 @@ const Json _emptyRoom = {
 };
 
 Json _tile(String id) => {
-  'type': 'tile',
+  'type': switch (domainOf(id)) {
+    'media_player' => 'media-control',
+    'camera' || 'image' => 'picture-entity',
+    _ => 'tile',
+  },
   'entity': id,
   if (id.startsWith('light.'))
     'features': [

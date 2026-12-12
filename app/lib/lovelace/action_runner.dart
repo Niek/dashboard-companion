@@ -106,6 +106,9 @@ class CardSpec {
         'shortcut',
         'button',
         'badge',
+        'picture',
+        'picture-entity',
+        'media-control',
         'heading',
       ].contains(options['type'] ?? 'tile');
   bool visible(VisibilityRules rules) => rules.allows(options['visibility']);
@@ -148,6 +151,46 @@ bool allowedService(String id, Entity entity, String service, Json data) {
   final domain = domainOf(id);
   final attrs = entity.attributes;
   if (entity.state == 'unavailable') return false;
+  if (domain == 'media_player') {
+    final features = attrs['supported_features'];
+    if (features is! int ||
+        features < 0 ||
+        !const [
+          'playing',
+          'buffering',
+          'paused',
+          'idle',
+          'on',
+        ].contains(entity.state)) {
+      return false;
+    }
+    // Home Assistant MediaPlayerEntityFeature flags. Recheck on dispatch,
+    // including the current playback state and the whole service payload.
+    bool has(int bit) => features & bit != 0;
+    final playing = entity.state == 'playing' || entity.state == 'buffering';
+    if (service == 'volume_set') {
+      final level = data['volume_level'];
+      return has(4) &&
+          data.length == 1 &&
+          level is num &&
+          level.isFinite &&
+          level >= 0 &&
+          level <= 1;
+    }
+    if (service == 'volume_mute') {
+      return has(8) && data.length == 1 && data['is_volume_muted'] is bool;
+    }
+    if (data.isNotEmpty) return false;
+    return switch (service) {
+      'media_previous_track' => has(16),
+      'media_next_track' => has(32),
+      'media_pause' => playing && has(1),
+      'media_play' => !playing && has(16384),
+      'media_stop' => (playing || entity.state == 'paused') && has(4096),
+      'volume_down' || 'volume_up' => has(1024),
+      _ => false,
+    };
+  }
   if (service == 'toggle') {
     return data.isEmpty &&
         toggles.contains(domain) &&

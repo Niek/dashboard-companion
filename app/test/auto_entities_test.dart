@@ -3,6 +3,7 @@ import 'package:dashboard_companion/lovelace/auto_entities.dart';
 import 'package:dashboard_companion/lovelace/card_normalizer.dart';
 import 'package:dashboard_companion/lovelace/inventory.dart';
 import 'package:dashboard_companion/state/registry_store.dart';
+import 'package:dashboard_companion/ui/dashboard_image.dart';
 import 'package:dashboard_companion/ui/entity_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -79,7 +80,10 @@ void main() {
         t.widget<EntityCard>(find.byType(EntityCard)).spec.readOnly,
         isTrue,
       );
-      expect(find.byType(Image), findsNothing);
+      expect(
+        t.widget<DashboardImage>(find.byType(DashboardImage)).source,
+        '/local/example.png',
+      );
       client.render!('[{"type":"tile","entity":"light.desk"}]');
       await t.pumpAndSettle();
       expect(find.text('Reading lamp'), findsOneWidget);

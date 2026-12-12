@@ -14,6 +14,15 @@ import 'markdown_card.dart';
 const _gap = 6.0;
 const _inset = 8.0;
 
+// Keep each group of three player buttons together on narrow screens.
+const _playerWidth = 164.0;
+bool _hasPlayer(NormalizedCard card) =>
+    card.kind == 'media-control' ||
+    card.kind == 'tile' &&
+        objects(
+          card.source['features'],
+        ).any((feature) => label(feature['type']).startsWith('media-player-'));
+
 typedef _Item = Widget Function();
 
 class LovelaceView extends StatefulWidget {
@@ -204,11 +213,12 @@ class _LovelaceViewState extends State<LovelaceView> {
         final requested = node.kind == 'grid'
             ? node.source['columns'] ?? 3
             : node.children.length;
+        final children = node.children.where(_visible).toList();
+        final minWidth = children.any(_hasPlayer) ? _playerWidth + _gap : 104;
         final count = min(
           requested is int && requested > 0 ? requested : 1,
-          max(1, width ~/ 104),
+          max(1, width ~/ minWidth),
         );
-        final children = node.children.where(_visible).toList();
         return [
           for (var i = 0; i < children.length; i += count)
             ..._row(
@@ -217,6 +227,11 @@ class _LovelaceViewState extends State<LovelaceView> {
               columns: node.kind == 'grid' ? count : null,
               square: node.kind == 'grid' && node.source['square'] != false,
             ),
+        ];
+      case 'picture-glance':
+        return [
+          () => _leaf(node),
+          for (final row in node.rows) () => _entity(row),
         ];
       case 'entities':
         final title = node.source['title'];
@@ -289,7 +304,9 @@ class _LovelaceViewState extends State<LovelaceView> {
           simpleTile &&
           width >= 294 &&
           MediaQuery.textScalerOf(context).scale(14) <= 16;
-      if (autoPair || (width >= 240 && cols is int && cols > 0 && cols <= 6)) {
+      final pairWidth = _hasPlayer(card) ? 2 * _playerWidth + _gap : 240;
+      if (autoPair ||
+          (width >= pairWidth && cols is int && cols > 0 && cols <= 6)) {
         half.add(card);
         if (half.length == 2) flush();
       } else {

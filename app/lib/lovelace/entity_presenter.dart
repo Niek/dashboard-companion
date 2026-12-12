@@ -86,6 +86,7 @@ class EntityPresenter {
       'fan' => 'fan',
       'media_player' => 'speaker',
       'camera' => 'cctv',
+      'image' => 'image-outline',
       'scene' => 'palette',
       'script' => 'script-text',
       'button' || 'input_button' => 'gesture-tap-button',

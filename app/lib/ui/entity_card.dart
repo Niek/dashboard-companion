@@ -7,7 +7,9 @@ import '../lovelace/entity_presenter.dart';
 import '../lovelace/visibility.dart';
 
 import '../lovelace/card_normalizer.dart';
+import 'dashboard_image.dart';
 import 'icons/mdi.dart';
+import 'media_player.dart';
 import 'tile_features.dart';
 import 'more_info.dart';
 
@@ -41,6 +43,8 @@ class _EntityCardState extends State<EntityCard> {
     final store = runner.client.store;
     for (final id in {
       if (card.id.isNotEmpty) card.id,
+      if (card.options['camera_image'] is String)
+        card.options['camera_image'] as String,
       ...dependencies(card.options['visibility']),
     }) {
       stops.add(store.watch(id, _changed));
@@ -254,7 +258,12 @@ class _EntityCardState extends State<EntityCard> {
         : EntityPresenter(card.id, entity, client.registry, options: opts);
     final active = runner.canAct(card, width);
     if (widget.sheet && p != null) {
-      return MoreInfo(presenter: p, canWrite: active, send: _send);
+      return MoreInfo(
+        client: client,
+        presenter: p,
+        canWrite: active,
+        send: _send,
+      );
     }
     final color = p?.color(colors) ?? colors.primary;
     final row = type == 'entities';
@@ -326,8 +335,79 @@ class _EntityCardState extends State<EntityCard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [if (showName) name, if (showValue) value],
     );
+    final caption = showName && title.isNotEmpty;
+    Widget summary() => Row(
+      children: [
+        if (caption) Expanded(flex: 3, child: name),
+        if (showValue)
+          Flexible(
+            flex: 2,
+            child: Align(alignment: Alignment.centerRight, child: value),
+          ),
+      ],
+    );
     Widget content;
-    if (badge || type == 'shortcut' || type == 'button') {
+    if (type == 'media-control' && p != null) {
+      content = MediaPlayer(
+        presenter: p,
+        client: client,
+        send: active ? _send : null,
+        header: _target(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: summary(),
+          ),
+        ),
+      );
+    } else if (type == 'picture' ||
+        type == 'picture-entity' ||
+        type == 'picture-glance') {
+      final camera = label(opts['camera_image']);
+      final cameraState = client.store[camera];
+      if (camera.isNotEmpty &&
+          (cameraState == null || !client.registry.visible(camera))) {
+        return const SizedBox.shrink();
+      }
+      final target = cameraState == null
+          ? p
+          : EntityPresenter(camera, cameraState, client.registry);
+      final states = opts['state_image'];
+      final source = label(
+        states is Json ? states[p?.state] : null,
+        label(opts['image'], target == null ? '' : entityImage(target)),
+      );
+      content = _target(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (source.isNotEmpty)
+              DashboardImage(
+                client: client,
+                source: source,
+                revision: target?.domain == 'image' ? target?.state : null,
+                tapToZoom: !opts.containsKey('tap_action'),
+                snapshot: target?.domain == 'camera',
+                fit: switch (opts['fit_mode']) {
+                  'cover' => BoxFit.cover,
+                  'fill' => BoxFit.fill,
+                  _ => BoxFit.contain,
+                },
+              )
+            else if (!caption && !showValue)
+              const Center(child: Text('Image unavailable')),
+            if (caption || showValue)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                child: summary(),
+              ),
+          ],
+        ),
+      );
+    } else if (badge || type == 'shortcut' || type == 'button') {
       final vertical = type == 'button' && opts['vertical'] != false;
       content = _target(
         Padding(
@@ -405,6 +485,9 @@ class _EntityCardState extends State<EntityCard> {
               TileFeature(
                 key: ValueKey((card.id, i, f['type'], runner)),
                 type: label(f['type']),
+                controls: f.containsKey('controls')
+                    ? (f['controls'] is List ? f['controls'] as List : const [])
+                    : null,
                 presenter: p,
                 send: _send,
               ),
