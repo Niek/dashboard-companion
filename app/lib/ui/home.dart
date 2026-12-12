@@ -122,6 +122,15 @@ class _HomePageState extends State<HomePage> {
     _go(widget.dashboard.path, null, push: false);
   }
 
+  bool _showInPicker(String path) {
+    if (!client.accessible(path)) return false;
+    // HA also registers /lovelace for backwards compatibility without a dashboard.
+    final panel = client.panels[path];
+    return path != 'lovelace' ||
+        panel['title'] != null ||
+        panel['config'] != null;
+  }
+
   Future<void> _picker() async {
     final choice = await showModalBottomSheet<VoidCallback>(
       context: context,
@@ -130,7 +139,7 @@ class _HomePageState extends State<HomePage> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            for (final path in client.panels.keys.where(client.accessible))
+            for (final path in client.panels.keys.where(_showInPicker))
               ListTile(
                 leading: Icon(
                   path == 'home'

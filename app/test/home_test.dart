@@ -39,6 +39,45 @@ class TestClient extends HaClient {
 }
 
 void main() {
+  testWidgets('picker skips only the unconfigured /lovelace panel', (t) async {
+    final client = TestClient();
+    addTearDown(() => client.close());
+    final panel = <String, dynamic>{
+      'url_path': 'lovelace',
+      'component_name': 'lovelace',
+      'show_in_sidebar': true,
+      'title': null,
+      'config': null,
+    };
+    client.panels['lovelace'] = panel;
+    String? selection;
+    await t.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          client: client,
+          dashboard: Dashboard('home', 'home', null),
+          readOnly: false,
+          logout: () {},
+          reload: (path) => selection = path,
+        ),
+      ),
+    );
+
+    await t.tap(find.byTooltip('Dashboards'));
+    await t.pumpAndSettle();
+    expect(find.text('lovelace'), findsNothing);
+    await t.tap(find.widgetWithText(ListTile, 'Home'));
+    await t.pumpAndSettle();
+
+    panel['title'] = 'Lovelace';
+    panel['config'] = {'mode': 'storage'};
+    await t.tap(find.byTooltip('Dashboards'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lovelace'));
+    await t.pumpAndSettle();
+    expect(selection, 'lovelace');
+  });
+
   for (final size in [
     const Size(320, 320),
     const Size(480, 480),
