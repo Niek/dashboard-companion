@@ -33,6 +33,8 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 
 - **View or control a device.** Tap a tile for details or tap its icon to toggle a supported device. Lovelace cards can override these gestures.
 - **View an image.** Tap a picture or its full-screen icon, then pinch to zoom and drag to pan. A configured tap action takes precedence. Open a camera or image tile in Home to see its picture. Use the refresh button on a camera snapshot to get a new still.
+- **Check the weather.** The `weather-forecast` card shows current conditions and up to five forecast periods. Set `forecast_type` to `daily`, `hourly` or `twice_daily`. Use `show_current: false` or `show_forecast: false` to hide either section.
+- **Adjust a blind.** On tiles with `cover-position`, drag the blind up to open or down to close. The percentage shows how much is open. Release to send the position, or use the open, stop and close buttons when supported.
 - **Control music.** Use the − and + buttons beside the playback controls to adjust volume. Tap the player name for a precise volume slider when supported. The card shows artwork, track and artist when available.
 - **Browse an Areas dashboard.** Select it by its Home Assistant name, then tap a room to see its controls grouped by type. The native layout respects hidden areas, hidden entities and your saved ordering. Use Back to return to the floor overview.
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.

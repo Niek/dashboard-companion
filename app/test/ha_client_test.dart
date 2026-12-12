@@ -31,6 +31,7 @@ void main() {
     bool reject = false,
     bool empty = false,
     void Function(HttpRequest)? image,
+    void Function(Json)? onUnsubscribe,
   }) {
     server.listen((request) async {
       if (request.uri.path != '/api/websocket' && image != null) {
@@ -57,6 +58,26 @@ void main() {
           'result': value,
         };
         switch (command['type']) {
+          case 'unsubscribe_events':
+            onUnsubscribe?.call(command);
+            socket.add(jsonEncode(result(null)));
+          case 'weather/subscribe_forecast':
+            socket.add(
+              jsonEncode([
+                result(null),
+                {
+                  'type': 'event',
+                  'id': id,
+                  'event': {
+                    'type': 'daily',
+                    'forecast': [
+                      {'temperature': 20},
+                      null,
+                    ],
+                  },
+                },
+              ]),
+            );
           case 'auth/sign_path':
             socket.add(
               jsonEncode(result({'path': '${command['path']}?authSig=short'})),
@@ -120,6 +141,32 @@ void main() {
     'test-only',
     allowLocalHttp: true,
     selected: selected,
+  );
+
+  test(
+    'weather events use their own subscription and unsubscribe once',
+    () async {
+      final unsubscribed = Completer<Json>();
+      serve(onUnsubscribe: unsubscribed.complete);
+      await login();
+      final ready = Completer<List<Json>>();
+      final stop = client.watchForecast(
+        'weather.home',
+        'daily',
+        ready.complete,
+      );
+      expect(await ready.future, [
+        {'temperature': 20},
+      ]);
+      final command = commands.singleWhere(
+        (c) => c['type'] == 'weather/subscribe_forecast',
+      );
+      expect(command['entity_id'], 'weather.home');
+      expect(command['forecast_type'], 'daily');
+      stop();
+      stop();
+      expect((await unsubscribed.future)['subscription'], command['id']);
+    },
   );
 
   test(

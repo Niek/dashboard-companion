@@ -81,6 +81,7 @@ class CardNormalizer {
     'picture-entity',
     'picture-glance',
     'media-control',
+    'weather-forecast',
   };
 
   List<NormalizedCard> cards(
@@ -145,6 +146,14 @@ class CardNormalizer {
     if (['tile', 'entity', 'picture-entity'].contains(kind) && id.isEmpty ||
         kind == 'media-control' &&
             !RegExp(r'^media_player\.[a-z0-9_]+$').hasMatch(id) ||
+        kind == 'weather-forecast' &&
+            (!RegExp(r'^weather\.[a-z0-9_]+$').hasMatch(id) ||
+                source['show_forecast'] != false &&
+                    !const [
+                      'daily',
+                      'hourly',
+                      'twice_daily',
+                    ].contains(source['forecast_type'] ?? 'daily')) ||
         kind == 'picture' && label(source['image']).isEmpty ||
         kind == 'markdown' &&
             (content is! String ||
@@ -171,6 +180,7 @@ class CardNormalizer {
             'picture',
             'picture-entity',
             'media-control',
+            'weather-forecast',
           ].contains(kind) ||
           (field.startsWith('icon_') && kind != 'tile')) {
         issues.add(field);

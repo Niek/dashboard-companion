@@ -7,11 +7,13 @@ import '../lovelace/entity_presenter.dart';
 import '../lovelace/visibility.dart';
 
 import '../lovelace/card_normalizer.dart';
+import 'cover_tile.dart';
 import 'dashboard_image.dart';
 import 'icons/mdi.dart';
 import 'media_player.dart';
 import 'tile_features.dart';
 import 'more_info.dart';
+import 'weather_card.dart';
 
 class EntityCard extends StatefulWidget {
   const EntityCard({
@@ -347,7 +349,18 @@ class _EntityCardState extends State<EntityCard> {
       ],
     );
     Widget content;
-    if (type == 'media-control' && p != null) {
+    if (type == 'weather-forecast' && p != null) {
+      content = _target(WeatherCard(client: client, presenter: p));
+    } else if (type == 'tile' &&
+        p?.domain == 'cover' &&
+        objects(opts['features']).any((f) => f['type'] == 'cover-position')) {
+      content = CoverTile(
+        key: ValueKey((card.id, runner)),
+        presenter: p!,
+        send: active ? _send : null,
+        target: _target,
+      );
+    } else if (type == 'media-control' && p != null) {
       content = MediaPlayer(
         presenter: p,
         client: client,

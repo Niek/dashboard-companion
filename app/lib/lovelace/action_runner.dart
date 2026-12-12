@@ -109,6 +109,7 @@ class CardSpec {
         'picture',
         'picture-entity',
         'media-control',
+        'weather-forecast',
         'heading',
       ].contains(options['type'] ?? 'tile');
   bool visible(VisibilityRules rules) => rules.allows(options['visibility']);

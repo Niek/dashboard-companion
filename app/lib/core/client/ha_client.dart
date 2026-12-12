@@ -350,6 +350,45 @@ class HaClient {
     void Function(Object?) update, {
     Json? config,
   }) {
+    return _watchStream(
+      'render_template',
+      {
+        'template': template,
+        'report_errors': true,
+        if (config != null)
+          'variables': {
+            'config': config,
+            'user': metadata['auth/current_user']?['name'],
+          },
+      },
+      (event) {
+        if (event == null || event.containsKey('error')) {
+          update(null);
+        } else if (event.containsKey('result')) {
+          update(event['result'] ?? (config == null ? '' : null));
+        }
+      },
+    );
+  }
+
+  void Function() watchForecast(
+    String entityId,
+    String type,
+    void Function(List<Json>) update,
+  ) => _watchStream(
+    'weather/subscribe_forecast',
+    {'entity_id': entityId, 'forecast_type': type},
+    (event) {
+      final rows = event?['forecast'];
+      update(rows is List ? rows.whereType<Json>().toList() : const []);
+    },
+  );
+
+  void Function() _watchStream(
+    String type,
+    Json args,
+    void Function(Json?) update,
+  ) {
     int? subscription;
     var stopped = false;
 
@@ -362,25 +401,11 @@ class HaClient {
     Future<void> start() async {
       try {
         await _send(
-          'render_template',
-          args: {
-            'template': template,
-            'report_errors': true,
-            if (config != null)
-              'variables': {
-                'config': config,
-                'user': metadata['auth/current_user']?['name'],
-              },
-          },
+          type,
+          args: args,
           onId: (id) => subscription = id,
           event: (event) {
-            if (stopped || closed) return;
-            final result = event['result'];
-            if (event.containsKey('error')) {
-              update(null);
-            } else if (event.containsKey('result')) {
-              update(result ?? (config == null ? '' : null));
-            }
+            if (!stopped && !closed) update(event);
           },
         );
       } catch (_) {

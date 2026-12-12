@@ -169,17 +169,16 @@ class TileFeature extends StatelessWidget {
         ],
       );
     }
-    final cover = type == 'cover-position';
-    if (cover || type == 'light-brightness') {
-      final current = p.attrs[cover ? 'current_position' : 'brightness'];
-      final service = cover ? 'set_cover_position' : 'turn_on';
-      final field = cover ? 'position' : 'brightness';
-      if (current is num && current.isFinite && allows(service, {field: 50})) {
+    if (type == 'light-brightness') {
+      final current = p.attrs['brightness'];
+      if (current is num &&
+          current.isFinite &&
+          allows('turn_on', {'brightness': 50})) {
         return LiveSlider(
-          min: cover ? 0 : 1,
-          max: cover ? 100 : 255,
+          min: 1,
+          max: 255,
           current: current.toDouble(),
-          submit: (value) => send(service, {field: value.round()}),
+          submit: (value) => send('turn_on', {'brightness': value.round()}),
         );
       }
     }
