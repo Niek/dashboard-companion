@@ -31,6 +31,7 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 ## Using the dashboard
 
 - **View or control a device.** Tap a tile for details or tap its icon to toggle a supported device. Lovelace cards can override these gestures.
+- **Browse an Areas dashboard.** Select it by its Home Assistant name, then tap a room to see its controls grouped by type. The native layout respects hidden areas, hidden entities and your saved ordering. Use Back to return to the floor overview.
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.
 - **Recover a missing or unsupported dashboard.** Choose **Open native Home** to save Home as your new default. Home may show more devices than a custom dashboard. Your Home Assistant account determines what you can access.
 

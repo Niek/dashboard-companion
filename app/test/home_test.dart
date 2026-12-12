@@ -82,6 +82,119 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets(
+    'Areas opens rooms, respects light preferences and updates live',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(480, 480);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final client = TestClient();
+      addTearDown(() => client.close());
+      client.panels['rooms'] = {
+        'url_path': 'rooms',
+        'title': 'Ruimtes',
+        'component_name': 'lovelace',
+      };
+      client.registry = RegistryStore.from({
+        'config/area_registry/list': [
+          {
+            'area_id': 'office',
+            'name': 'Office',
+            'temperature_entity_id': 'sensor.temp',
+          },
+          {'area_id': 'hall', 'name': 'Hall'},
+        ],
+        'config/device_registry/list': [
+          {'id': 'desk', 'area_id': 'office'},
+        ],
+        'config/entity_registry/list_for_display': {
+          'entities': [
+            {'ei': 'light.desk', 'di': 'desk'},
+            {'ei': 'light.ceiling', 'ai': 'office'},
+            {'ei': 'light.led', 'ai': 'office'},
+            {'ei': 'light.hidden', 'ai': 'office', 'hb': true},
+            {'ei': 'light.hall', 'ai': 'hall'},
+            {'ei': 'light.new', 'ai': 'office'},
+            {'ei': 'sensor.temp', 'ai': 'office'},
+          ],
+        },
+      });
+      const off = {'s': 'off', 'lc': 1, 'c': 'x'};
+      client.store.apply({
+        'a': {
+          'light.ceiling': off,
+          'light.led': off,
+          'light.hidden': off,
+          'light.hall': off,
+          'sensor.temp': {
+            's': '21',
+            'lc': 1,
+            'c': 'x',
+            'a': {'unit_of_measurement': '°C'},
+          },
+        },
+      });
+      final dashboard = Dashboard('rooms', 'lovelace', {
+        'strategy': {
+          'type': 'areas',
+          'areas_options': {
+            'office': {
+              'groups_options': {
+                'lights': {
+                  'hidden': ['light.led'],
+                  'order': [
+                    'light.led',
+                    'light.hall',
+                    'light.hidden',
+                    'light.ceiling',
+                    'light.desk',
+                  ],
+                },
+              },
+            },
+          },
+        },
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            client: client,
+            dashboard: dashboard,
+            readOnly: true,
+            logout: () {},
+            reload: (_) => fail('Room navigation should stay local'),
+          ),
+        ),
+      );
+      expect(find.text('Ruimtes'), findsOneWidget);
+      expect(find.text('Hall'), findsOneWidget);
+      expect(find.text('Reading lamp'), findsNothing);
+      await tester.tap(find.text('Office'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lights'), findsOneWidget);
+      expect(find.text('21 °C'), findsOneWidget);
+      expect(find.text('light.led'), findsNothing);
+      expect(find.text('light.hall'), findsNothing);
+      expect(find.text('light.hidden'), findsNothing);
+      expect(find.byTooltip('Toggle Reading lamp'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('light.ceiling')).dy,
+        lessThan(tester.getTopLeft(find.text('Reading lamp')).dy),
+      );
+      client.store.apply({
+        'a': {'light.new': off},
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('light.new'), findsOneWidget);
+      expect(find.text('light.led'), findsNothing);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ruimtes'), findsOneWidget);
+      expect(find.text('Hall'), findsOneWidget);
+      expect(client.calls, 0);
+    },
+  );
   testWidgets('fallback sheet is read-only and follows off-card dependencies', (
     tester,
   ) async {

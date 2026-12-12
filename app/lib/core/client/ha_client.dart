@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../lovelace/areas_dashboard.dart';
 import '../../state/entity_store.dart';
 import '../../state/registry_store.dart';
 import '../models/entity.dart';
@@ -21,6 +22,10 @@ class Dashboard {
   final String path;
   final String component;
   final Json? config;
+  late final areas = component == 'lovelace'
+      ? AreasDashboard.parse(config)
+      : null;
+  bool get supported => nativeHome || areas != null || hasViews;
 
   bool get hasViews =>
       component == 'lovelace' &&
@@ -40,7 +45,7 @@ class Dashboard {
     final strategy = options['strategy'];
     return strategy is Map &&
         strategy.length == 1 &&
-        const ['areas', 'home', 'original-states'].contains(strategy['type']);
+        const ['home', 'original-states'].contains(strategy['type']);
   }
 }
 
@@ -392,7 +397,7 @@ class HaClient {
       dashboard = Dashboard(path, 'unavailable', null);
     }
     if (_closed) throw const HaFailure('Connection interrupted.');
-    _usable = dashboard.nativeHome || dashboard.hasViews;
+    _usable = dashboard.supported;
     _loading = false;
     if (registryPending) _schedule();
     return dashboard;
@@ -436,7 +441,7 @@ class HaClient {
         }
         if (obsolete()) return null;
         if (!needsReload) {
-          _usable = next.nativeHome || next.hasViews;
+          _usable = next.supported;
           return next;
         }
       } while (!obsolete());

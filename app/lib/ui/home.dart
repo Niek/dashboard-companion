@@ -38,7 +38,7 @@ class _HomePageState extends State<HomePage> {
   String? selected;
   (String, String?)? pending;
 
-  List<Json> get views => objects(widget.dashboard.config?['views']);
+  List<Json> views = [];
   bool tab(Json view) {
     final visible = view['visible'];
     return view['subview'] != true &&
@@ -218,7 +218,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _group() {
-    groups = widget.dashboard.nativeHome
+    final dashboard = widget.dashboard;
+    views =
+        dashboard.areas?.views(dashboard.path, client.store, client.registry) ??
+        objects(dashboard.config?['views']);
+    groups = dashboard.nativeHome
         ? sections(client.store, client.registry)
         : [];
   }
@@ -242,7 +246,8 @@ class _HomePageState extends State<HomePage> {
         .floor()
         .clamp(1, 6);
     final cached = dashboard.component == 'cached';
-    final lovelace = dashboard.hasViews || cached;
+    final areas = dashboard.areas != null;
+    final lovelace = dashboard.hasViews || cached || areas;
     final stale = client.closed || client.needsReload || client.switching;
     final back =
         history.isNotEmpty ||
@@ -261,7 +266,11 @@ class _HomePageState extends State<HomePage> {
 
     final showHome = !native && client.accessible('home') && !client.closed;
     String? problem;
-    if (lovelace) {
+    if (areas && !client.registry.available) {
+      problem = 'The entity registry is unavailable.';
+    } else if (areas && views.isEmpty) {
+      problem = 'No visible areas.';
+    } else if (lovelace) {
       if (view == null) problem = 'Selected view unavailable.';
     } else if (!native) {
       problem = switch (dashboard.component) {

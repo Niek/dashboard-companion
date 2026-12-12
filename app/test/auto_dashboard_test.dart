@@ -16,7 +16,6 @@ Json state(String value, [Json attrs = const {}]) => {
   'lc': 1,
 };
 void main() {
-  bool nativeHome(Dashboard dashboard) => dashboard.nativeHome;
   final store = EntityStore()
     ..apply({
       'a': {
@@ -91,7 +90,7 @@ void main() {
   test(
     'only explicit Home or exact supported strategies generate controls',
     () {
-      expect(nativeHome(Dashboard('home', 'home', null)), isTrue);
+      expect(Dashboard('home', 'home', null).nativeHome, isTrue);
       for (final config in <Json?>[
         null,
         {'views': []},
@@ -101,20 +100,91 @@ void main() {
         {
           'strategy': {'type': 'areas', 'areas': []},
         },
+        {
+          'strategy': {
+            'type': 'areas',
+            'areas_display': {'hidden': 'a'},
+          },
+        },
+        {
+          'strategy': {
+            'type': 'areas',
+            'areas_options': {
+              'a': {
+                'groups_options': {
+                  'lights': {
+                    'hidden': [null],
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          'strategy': {
+            'type': 'areas',
+            'areas_options': {
+              'a': {'exclude': true},
+            },
+          },
+        },
       ]) {
-        expect(nativeHome(Dashboard('lovelace', 'lovelace', config)), isFalse);
+        expect(Dashboard('lovelace', 'lovelace', config).supported, isFalse);
       }
       expect(
-        nativeHome(
-          Dashboard('lovelace', 'lovelace', {
-            'strategy': {'type': 'areas'},
-          }),
-        ),
-        isTrue,
+        Dashboard('lovelace', 'lovelace', {
+          'strategy': {'type': 'areas'},
+        }).areas,
+        isNotNull,
       );
-      expect(nativeHome(Dashboard('missing', 'unavailable', null)), isFalse);
+      expect(Dashboard('missing', 'unavailable', null).supported, isFalse);
     },
   );
+  test('Areas orders floors and rooms and omits hidden rooms entirely', () {
+    final metadata = RegistryStore.from({
+      'config/entity_registry/list_for_display': {'entities': []},
+      'config/floor_registry/list': [
+        {'floor_id': 'low', 'name': 'Lower'},
+        {'floor_id': 'high', 'name': 'Upper'},
+      ],
+      'config/area_registry/list': [
+        {'area_id': 'a', 'name': 'Office', 'floor_id': 'low'},
+        {'area_id': 'b', 'name': 'Den', 'floor_id': 'low'},
+        {'area_id': 'c', 'name': 'Bedroom', 'floor_id': 'high'},
+        {'area_id': 'd', 'name': 'Private'},
+        {'area_id': 'e', 'name': 'Garden'},
+      ],
+    });
+    final areas = Dashboard('rooms', 'lovelace', {
+      'strategy': {
+        'type': 'areas',
+        'floors_display': {
+          'order': ['high'],
+        },
+        'areas_display': {
+          'hidden': ['d'],
+          'order': ['d', 'b', 'b'],
+        },
+      },
+    }).areas!;
+    final views = areas.views('rooms', store, metadata);
+    final sections = views.first['sections'] as List;
+    expect(sections.map((s) => s['cards'][0]['heading']), [
+      'Upper',
+      'Lower',
+      'Other areas',
+    ]);
+    expect(sections[1]['cards'][1]['name'], 'Den');
+    expect(sections[1]['cards'][2]['name'], 'Office');
+    expect(views.map((v) => v['path']), [
+      'home',
+      'areas-b',
+      'areas-a',
+      'areas-c',
+      'areas-e',
+    ]);
+    expect(areas.views('rooms', store, RegistryStore.from({})), isEmpty);
+  });
   test(
     'visibility fails closed for unresolved conditions including under not',
     () {
