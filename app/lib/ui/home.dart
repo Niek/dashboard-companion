@@ -1,0 +1,535 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/client/ha_client.dart';
+import '../lovelace/action_runner.dart';
+import '../lovelace/auto_dashboard.dart';
+import '../core/models/entity.dart';
+import '../lovelace/card_normalizer.dart';
+import 'lovelace_view.dart';
+import 'icons/mdi.dart';
+import 'entity_card.dart';
+
+class HomePage extends StatefulWidget {
+  const HomePage({
+    super.key,
+    required this.client,
+    required this.dashboard,
+    required this.readOnly,
+    required this.logout,
+    required this.reload,
+  });
+  final HaClient client;
+  final Dashboard dashboard;
+  final bool readOnly;
+  final VoidCallback logout;
+  final void Function(String path) reload;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  HaClient get client => widget.client;
+  late ActionRunner actions;
+  final revision = ValueNotifier(0);
+  bool rows = false;
+  List<Section> groups = [];
+  final history = <(String, String?)>[];
+  String? selected;
+  (String, String?)? pending;
+
+  List<Json> get views => objects(widget.dashboard.config?['views']);
+  bool tab(Json view) {
+    final visible = view['visible'];
+    return view['subview'] != true &&
+        (visible == null ||
+            visible == true ||
+            visible is List &&
+                client.userId != null &&
+                visible.whereType<Json>().any(
+                  (v) => v['user'] == client.userId,
+                ));
+  }
+
+  String keyFor(int i) => label(views[i]['path'], '$i');
+  int get index {
+    final list = views;
+    if (selected == null) return list.indexWhere(tab);
+    final match = list.indexWhere((v) => v['path'] == selected);
+    if (match >= 0) return match;
+    final n = int.tryParse(selected!);
+    return n != null && n >= 0 && n < list.length ? n : -1;
+  }
+
+  Json? get view => index < 0 ? null : views[index];
+  String name(String path) => label(
+    client.panels[path]?['title'],
+    path == 'home'
+        ? 'Home'
+        : label(
+            widget.dashboard.path == path
+                ? (widget.dashboard.config?['title'])
+                : null,
+            path,
+          ),
+  );
+
+  void _go(String path, String? key, {bool push = true}) {
+    final current = widget.dashboard.path;
+    if (path == current &&
+        (selected == key || (index >= 0 && key == keyFor(index)))) {
+      return;
+    }
+    if (client.closed ||
+        client.switching ||
+        client.needsReload ||
+        !client.accessible(path)) {
+      return;
+    }
+    if (push) history.add((current, index < 0 ? null : keyFor(index)));
+    if (path == current) {
+      setState(() => selected = key);
+    } else {
+      pending = (path, key);
+      widget.reload(path);
+    }
+  }
+
+  bool _link(String link, {bool push = true}) {
+    if (!RegExp(r'^/[a-zA-Z0-9_-]+(?:/[^/?#]+)?/?$').hasMatch(link)) {
+      return false;
+    }
+    final parts = link.split('/').where((part) => part.isNotEmpty).toList();
+    if (!client.accessible(parts.first)) return false;
+    _go(parts.first, parts.length == 2 ? parts.last : null, push: push);
+    return true;
+  }
+
+  void _back() {
+    final to = view?['back_path'];
+    if (to is String && _link(to, push: false)) {
+      if (history.isNotEmpty) history.removeLast();
+      return;
+    }
+    while (history.isNotEmpty) {
+      final (path, key) = history.removeLast();
+      if (client.accessible(path)) {
+        _go(path, key, push: false);
+        return;
+      }
+    }
+    _go(widget.dashboard.path, null, push: false);
+  }
+
+  Future<void> _picker() async {
+    final choice = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final path in client.panels.keys.where(client.accessible))
+              ListTile(
+                leading: Icon(
+                  path == 'home'
+                      ? Icons.home_outlined
+                      : Icons.dashboard_outlined,
+                ),
+                selected: path == widget.dashboard.path,
+                title: Text(name(path)),
+                enabled:
+                    !client.closed && !client.switching && !client.needsReload,
+                onTap: () =>
+                    Navigator.pop<VoidCallback>(ctx, () => _go(path, null)),
+              ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.refresh),
+              title: const Text('Refresh'),
+              onTap: () => Navigator.pop<VoidCallback>(
+                ctx,
+                () => widget.reload(widget.dashboard.path),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Sign out'),
+              onTap: () => Navigator.pop<VoidCallback>(ctx, widget.logout),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) choice?.call();
+  }
+
+  void _bind() {
+    actions = ActionRunner(
+      client,
+      readOnly: widget.readOnly,
+      navigate: (path) {
+        if (!_link(path)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Dashboard link unavailable.')),
+          );
+        }
+      },
+    );
+    client.store.onMembership = _changed;
+    client.onClosed = _changed;
+    client.onRegistry = _changed;
+    client.onInvalidated = _changed;
+    _group();
+  }
+
+  void _unbind(HaClient old) {
+    old.store.onMembership = null;
+    old.onClosed = old.onRegistry = old.onInvalidated = null;
+    actions.retire();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(HomePage old) {
+    super.didUpdateWidget(old);
+    if (old.client != client || old.dashboard != widget.dashboard) {
+      _unbind(old.client);
+      if (old.dashboard.path != widget.dashboard.path) {
+        selected = pending?.$1 == widget.dashboard.path ? pending?.$2 : null;
+      }
+      pending = null;
+      _bind();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) revision.value++;
+      });
+    }
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(_group);
+    revision.value++;
+  }
+
+  void _group() {
+    groups = widget.dashboard.nativeHome
+        ? sections(client.store, client.registry)
+        : [];
+  }
+
+  @override
+  void dispose() {
+    _unbind(client);
+    revision.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dashboard = widget.dashboard;
+    final native = dashboard.nativeHome;
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final columns = ((width - 10) / (156 * textScale.clamp(1.0, 1.6)))
+        .floor()
+        .clamp(1, 6);
+    final cached = dashboard.component == 'cached';
+    final lovelace = dashboard.hasViews || cached;
+    final stale = client.closed || client.needsReload || client.switching;
+    final back =
+        history.isNotEmpty ||
+        view?['subview'] == true ||
+        selected != null && index < 0;
+    final tabs = views.indexed.where((pair) => tab(pair.$2)).toList();
+    final status = client.closed
+        ? 'Offline · read-only'
+        : client.needsReload || client.switching
+        ? 'Dashboard changed'
+        : client.registryPending
+        ? 'Updating…'
+        : widget.readOnly || !client.canWrite
+        ? 'Read-only'
+        : 'Live';
+
+    final showHome = !native && client.accessible('home') && !client.closed;
+    String? problem;
+    if (lovelace) {
+      if (view == null) problem = 'Selected view unavailable.';
+    } else if (!native) {
+      problem = switch (dashboard.component) {
+        'unavailable' => 'Selected dashboard unavailable.',
+        'lovelace' when dashboard.config?['strategy'] != null =>
+          'Unsupported dashboard strategy.',
+        _ => 'This dashboard is not supported yet.',
+      };
+    } else if (!client.registry.available) {
+      problem = 'The entity registry is unavailable.';
+    } else if (groups.isEmpty) {
+      problem = 'No visible entities.';
+    }
+
+    return PopScope(
+      canPop: !back,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !stale) _back();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 48 * textScale.clamp(1.0, 2.0),
+          leadingWidth: 48,
+          leading: back && !stale
+              ? IconButton(
+                  tooltip: 'Back',
+                  onPressed: _back,
+                  icon: const Icon(Icons.arrow_back),
+                )
+              : IconButton(
+                  tooltip: 'Dashboards',
+                  onPressed: _picker,
+                  icon: const Icon(Icons.menu),
+                ),
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                view?['subview'] == true
+                    ? label(view?['title'], name(dashboard.path))
+                    : name(dashboard.path),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                status,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: client.closed ? colors.error : colors.primary,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            if (native)
+              IconButton(
+                tooltip: rows ? 'Show tiles' : 'Show entities',
+                icon: Icon(
+                  rows ? Icons.grid_view_rounded : Icons.view_list_rounded,
+                ),
+                onPressed: () => setState(() => rows = !rows),
+              ),
+            IconButton(
+              tooltip: 'Refresh',
+              onPressed: () => widget.reload(dashboard.path),
+              icon: const Icon(Icons.refresh),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (value) =>
+                  value == 'pick' ? _picker() : widget.logout(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  enabled: false,
+                  child: Text(
+                    client.metadata['auth/current_user']?['name'] ?? 'Account',
+                  ),
+                ),
+                if (back && !stale)
+                  const PopupMenuItem(value: 'pick', child: Text('Dashboards')),
+                const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (stale)
+                Container(
+                  width: double.infinity,
+                  color: colors.secondaryContainer,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 6,
+                    horizontal: 12,
+                  ),
+                  child: Text(
+                    cached
+                        ? 'Cached layout · Waiting for Home Assistant'
+                        : client.closed
+                        ? 'Offline · Showing last known state'
+                        : 'Refreshing dashboard…',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              if (tabs.length > 1 && view?['subview'] != true)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 4,
+                    children: [
+                      for (final (i, item) in tabs)
+                        ChoiceChip(
+                          selected: i == index,
+                          showCheckmark: false,
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                          ),
+                          avatar: item['icon'] is String
+                              ? Icon(
+                                  mdi[label(item['icon'])
+                                          .replaceFirst('mdi:', '')] ??
+                                      Icons.dashboard_outlined,
+                                  size: 18,
+                                )
+                              : null,
+                          label: Text(
+                            label(
+                              item['title'],
+                              label(item['path'], 'View ${i + 1}'),
+                            ),
+                          ),
+                          onSelected: stale
+                              ? null
+                              : (_) => _go(dashboard.path, keyFor(i)),
+                        ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: problem != null
+                    ? Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.dashboard_outlined,
+                                size: 40,
+                                color: colors.primary,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                problem,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 12),
+                              if (showHome)
+                                FilledButton(
+                                  onPressed: () => widget.reload('home'),
+                                  child: const Text('Open native Home'),
+                                ),
+                              TextButton(
+                                onPressed: () => widget.reload(dashboard.path),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : lovelace
+                    ? LovelaceView(
+                        key: PageStorageKey((dashboard.path, keyFor(index))),
+                        view: view!,
+                        actions: actions,
+                        revision: revision,
+                        cached: cached,
+                      )
+                    : CustomScrollView(
+                        key: PageStorageKey((dashboard.path, rows)),
+                        slivers: [
+                          if (dashboard.component == 'lovelace')
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 16),
+                                child: Text(
+                                  'Native approximation of the area dashboard',
+                                ),
+                              ),
+                            ),
+                          for (final group in groups) ...[
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  9,
+                                  12,
+                                  4,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        group.name,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    if (group.floor != null)
+                                      Flexible(
+                                        child: Text(
+                                          group.floor!,
+                                          style: theme.textTheme.labelMedium
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              sliver: SliverGrid.builder(
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: rows ? 1 : columns,
+                                      mainAxisExtent:
+                                          (rows ? 48 : 52) *
+                                          textScale.clamp(1.0, double.infinity),
+                                      crossAxisSpacing: 6,
+                                      mainAxisSpacing: 4,
+                                    ),
+                                itemCount: group.ids.length,
+                                itemBuilder: (_, index) => EntityCard(
+                                  spec: CardSpec(
+                                    group.ids[index],
+                                    options: {
+                                      'type': rows ? 'entities' : 'tile',
+                                    },
+                                  ),
+                                  actions: actions,
+                                  revision: revision,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

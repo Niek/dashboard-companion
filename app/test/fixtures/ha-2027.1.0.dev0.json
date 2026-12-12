@@ -1,0 +1,74 @@
+[
+  {
+    "type": "auth_required",
+    "ha_version": "2027.1.0.dev0"
+  },
+  {
+    "type": "auth_ok",
+    "ha_version": "2027.1.0.dev0"
+  },
+  {
+    "id": 1,
+    "type": "result",
+    "success": true,
+    "result": null
+  },
+  {
+    "id": 1,
+    "type": "event",
+    "event": {
+      "a": {
+        "sensor.sample": {
+          "s": "20",
+          "a": {
+            "unit_of_measurement": "\u00b0C",
+            "old": true
+          },
+          "c": "context-1",
+          "lc": 1700000000.257662
+        }
+      }
+    }
+  },
+  {
+    "type": "event",
+    "event": {
+      "c": {
+        "sensor.sample": {
+          "+": {
+            "s": "21",
+            "lc": 1700000000.263245,
+            "c": "context-2",
+            "a": {
+              "new": 42
+            }
+          },
+          "-": {
+            "a": [
+              "old"
+            ]
+          }
+        }
+      }
+    },
+    "id": 1
+  },
+  {
+    "type": "event",
+    "event": {
+      "r": [
+        "sensor.sample"
+      ]
+    },
+    "id": 1
+  },
+  {
+    "id": 2,
+    "type": "result",
+    "success": false,
+    "error": {
+      "code": "config_not_found",
+      "message": "Unknown config specified: dashboard-missing"
+    }
+  }
+]

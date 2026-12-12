@@ -1,0 +1,197 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dashboard_companion/core/client/endpoint.dart';
+import 'package:dashboard_companion/core/client/ha_client.dart';
+import 'package:dashboard_companion/core/models/entity.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late HttpServer server;
+  late String origin;
+  late HaClient client;
+  final frames = jsonDecode(
+    File('test/fixtures/ha-2026.12.2.json').readAsStringSync(),
+  ) as List;
+  final commands = <Json>[];
+
+  setUp(() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    origin = 'http://127.0.0.1:${server.port}';
+    client = HaClient();
+    commands.clear();
+  });
+  tearDown(() async {
+    client.close();
+    await server.close(force: true);
+  });
+  void serve({
+    String? preference = 'lovelace',
+    bool reject = false,
+    bool empty = false,
+  }) {
+    server.listen((request) async {
+      expect(request.uri.path, '/api/websocket');
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.add(jsonEncode(frames.first));
+      await for (final frame in socket) {
+        final command = jsonDecode(frame as String) as Json;
+        final id = command['id'];
+        if (command['type'] == 'auth') {
+          expect(command['access_token'], 'test-only');
+          socket.add(jsonEncode(reject ? {'type': 'auth_invalid'} : frames[1]));
+          continue;
+        }
+        commands.add(command);
+        Json result(dynamic value) => {
+          'type': 'result',
+          'success': true,
+          'id': id,
+          'result': value,
+        };
+        switch (command['type']) {
+          case 'get_panels':
+            socket.add(
+              jsonEncode(
+                result({
+                  for (final path in ['home', 'lovelace', 'dashboard-demo'])
+                    path: {
+                      'url_path': path,
+                      'component_name': path == 'home' ? 'home' : 'lovelace',
+                    },
+                }),
+              ),
+            );
+          case 'frontend/get_user_data':
+            socket.add(
+              jsonEncode(
+                result({
+                  'value': {'default_panel': preference},
+                }),
+              ),
+            );
+          case 'frontend/get_system_data':
+            socket.add(
+              jsonEncode(
+                result({
+                  'value': {'default_panel': 'home'},
+                }),
+              ),
+            );
+          case 'subscribe_entities':
+            socket.add(
+              jsonEncode([
+                result(null),
+                if (!empty)
+                  for (final frame in frames.getRange(3, 5))
+                    {...frame as Json, 'id': id},
+              ]),
+            );
+            if (empty) {
+              await socket.close();
+              return;
+            }
+          case 'lovelace/config':
+            socket.add(jsonEncode(result({'views': []})));
+          default:
+            socket.add(jsonEncode({...frames.last as Json, 'id': id}));
+        }
+      }
+    });
+  }
+
+  Future<Dashboard> login({String? selected}) => client.connect(
+    origin,
+    'test-only',
+    allowLocalHttp: true,
+    selected: selected,
+  );
+
+  test(
+    'coalesced ack, snapshot and diff, optional failures and default route',
+    () async {
+      serve();
+      final result = await login();
+      expect(result.path, 'lovelace');
+      expect(client.store['sensor.sample']!.state, '21');
+      expect(client.events, 2);
+      expect(commands.last['type'], 'lovelace/config');
+      expect(commands.last['url_path'], isNull);
+      expect(
+        commands
+            .where((c) => c['type'] == 'subscribe_entities')
+            .single
+            .containsKey('entity_ids'),
+        isFalse,
+      );
+      expect(
+        commands.where((c) => c['type'] == 'subscribe_events'),
+        hasLength(6),
+      );
+      expect(
+        commands.map((c) => c['id']),
+        List.generate(commands.length, (i) => i + 1),
+      );
+    },
+  );
+  test('built-in Home skips config, named Lovelace path preserved', () async {
+    serve(preference: null);
+    expect((await login()).component, 'home');
+    expect(commands.any((c) => c['type'] == 'lovelace/config'), isFalse);
+    await client.load('dashboard-demo');
+    expect(commands.last['url_path'], 'dashboard-demo');
+  });
+  test('missing selection never falls through to Home', () async {
+    serve();
+    await expectLater(login(selected: 'missing'), throwsA(isA<HaFailure>()));
+    expect(client.closed, isTrue);
+  });
+  test('invalid token stops before bootstrap', () async {
+    serve(reject: true);
+    await expectLater(login(), throwsA(isA<HaFailure>()));
+    expect(commands, isEmpty);
+  });
+  test('lost connection after ack fails promptly', () async {
+    serve(empty: true);
+    await expectLater(
+      login().timeout(const Duration(seconds: 2)),
+      throwsA(isA<HaFailure>()),
+    );
+  });
+  test(
+    'local HTTP requires consent, rejects other origins and unsafe URL parts',
+    () {
+      expect(
+        socketEndpoint('https://example.com:8123/').toString(),
+        'wss://example.com:8123/api/websocket',
+      );
+      expect(() => socketEndpoint(origin), throwsFormatException);
+      for (final bad in [
+        'http://example.com',
+        'http://8.8.8.8',
+        'https://a:b@example.com',
+        'https://example.com/?token=123',
+        'https://example.com/#test',
+        'https://example.com/wrong',
+      ]) {
+        expect(
+          () => socketEndpoint(bad, allowLocalHttp: true),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+  test('upgrade redirect is refused before authentication', () async {
+    var hits = 0;
+    server.listen((request) async {
+      hits++;
+      if (hits == 1) {
+        await request.response.redirect(Uri.parse('$origin/other'));
+      } else {
+        await request.response.close();
+      }
+    });
+    await expectLater(login(), throwsA(isA<WebSocketException>()));
+    expect(hits, 1);
+  });
+}

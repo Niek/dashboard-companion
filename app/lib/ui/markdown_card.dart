@@ -1,0 +1,189 @@
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' show parseFragment;
+import 'package:markdown/markdown.dart' as md;
+import 'package:material_ui/material_ui.dart';
+
+import '../core/client/ha_client.dart';
+
+/// Extract visible text first, so Markdown headings also work inside HTML
+/// wrappers. No tag attributes, resources or scripts reach the renderer.
+String _visibleText(String source) {
+  if (!source.contains('<') && !source.contains('&')) return source;
+  final out = StringBuffer();
+  void visit(dom.Node node) {
+    if (node is dom.Text) {
+      out.write(node.data);
+      return;
+    }
+    final tag = node is dom.Element ? node.localName : null;
+    if (const {
+      'script',
+      'style',
+      'template',
+      'iframe',
+      'svg',
+      'object',
+      'noscript',
+    }.contains(tag)) {
+      return;
+    }
+    final block = const {
+      'div',
+      'p',
+      'section',
+      'li',
+      'tr',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+    }.contains(tag);
+    if (block || tag == 'br') out.writeln();
+    for (final child in node.nodes) {
+      visit(child);
+    }
+    if (tag == 'td' || tag == 'th') out.write(' ');
+    if (block) out.writeln();
+  }
+
+  visit(parseFragment(source));
+  return out.toString().trim();
+}
+
+class MarkdownCard extends StatefulWidget {
+  const MarkdownCard({
+    super.key,
+    required this.content,
+    required this.title,
+    required this.client,
+  });
+  final String content, title;
+  final HaClient client;
+
+  @override
+  State<MarkdownCard> createState() => _MarkdownCardState();
+}
+
+class _MarkdownCardState extends State<MarkdownCard> {
+  VoidCallback? stop;
+  List<md.Node>? blocks;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(MarkdownCard old) {
+    super.didUpdateWidget(old);
+    if (old.content != widget.content || old.client != widget.client) _load();
+  }
+
+  void _load() {
+    stop?.call();
+    stop = null;
+    blocks = null;
+    failed = false;
+    final source = widget.content;
+    if (source.contains('{{') ||
+        source.contains('{%') ||
+        source.contains('{#')) {
+      if (widget.client.closed) return;
+      stop = widget.client.watchTemplate(source, (result) {
+        if (mounted) setState(() => _parse(result));
+      });
+    } else {
+      _parse(source);
+    }
+  }
+
+  void _parse(String? value) {
+    failed = value == null;
+    try {
+      blocks = value == null
+          ? null
+          : md.Document(encodeHtml: false).parse(_visibleText(value));
+    } catch (_) {
+      // A malformed card must not interrupt the shared socket.
+      failed = true;
+      blocks = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    stop?.call();
+    super.dispose();
+  }
+
+  TextSpan _inline(md.Node node) {
+    if (node is! md.Element) return TextSpan(text: node.textContent);
+    if (node.tag == 'br') return const TextSpan(text: '\n');
+    if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '');
+    return TextSpan(
+      style: switch (node.tag) {
+        'strong' => const TextStyle(fontWeight: FontWeight.w700),
+        'em' => const TextStyle(fontStyle: FontStyle.italic),
+        'code' => const TextStyle(fontFamily: 'monospace'),
+        _ => null,
+      },
+      children: node.children?.map(_inline).toList(),
+    );
+  }
+
+  Iterable<Widget> _block(md.Node node, TextTheme theme) sync* {
+    final tag = node is md.Element ? node.tag : '';
+    if (node is md.Element && (tag == 'ul' || tag == 'ol')) {
+      var index = int.tryParse(node.attributes['start'] ?? '') ?? 1;
+      for (final item in node.children ?? <md.Node>[]) {
+        yield Text.rich(
+          TextSpan(
+            text: tag == 'ul' ? '• ' : '${index++}. ',
+            children: [_inline(item)],
+          ),
+          style: theme.bodyMedium,
+        );
+      }
+      return;
+    }
+    final heading = switch (tag) {
+      'h1' => theme.titleLarge,
+      'h2' => theme.titleMedium,
+      'h3' || 'h4' || 'h5' || 'h6' => theme.titleSmall,
+      _ => null,
+    };
+    yield Semantics(
+      header: heading != null,
+      child: Text.rich(
+        _inline(node),
+        style:
+            heading?.copyWith(fontWeight: FontWeight.w700) ?? theme.bodyMedium,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final children = <Widget>[
+      if (widget.title.isNotEmpty)
+        Text(_visibleText(widget.title), style: theme.titleMedium),
+      if (failed) const Text('Markdown unavailable.'),
+      for (final block in blocks ?? <md.Node>[]) ..._block(block, theme),
+    ];
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        children: children,
+      ),
+    );
+  }
+}

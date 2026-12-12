@@ -1,0 +1,123 @@
+import 'package:dashboard_companion/lovelace/card_normalizer.dart';
+import 'package:dashboard_companion/ui/markdown_card.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'home_test.dart' show TestClient;
+
+class TemplateClient extends TestClient {
+  final watched = <String>[];
+  void Function(String?)? emit;
+  int cancelled = 0;
+  @override
+  VoidCallback watchTemplate(String template, void Function(String?) update) {
+    watched.add(template);
+    emit = update;
+    return () {
+      cancelled++;
+      emit = null;
+    };
+  }
+}
+
+void main() {
+  late TemplateClient client;
+  setUp(() => client = TemplateClient());
+  tearDown(() => client.close());
+  Widget card(String content) => MaterialApp(
+    home: Scaffold(
+      body: MarkdownCard(
+        client: client,
+        content: content,
+        title: '<i>Today</i>',
+      ),
+    ),
+  );
+  Finder text(String value) => find.text(value, findRichText: true);
+
+  testWidgets(
+    'headings, formatted text, line breaks and HTML entities render without markup',
+    (t) async {
+      await t.pumpWidget(
+        card(
+          '''<div>## <span title="a > b">Light &amp; air</span></div>
+**Kitchen** <br> *On*
+- Inside
+- [Outside](https://example.org)
+<style>body {}</style><script>hidden</script><img src="https://example.org">''',
+        ),
+      );
+      expect(text('Today'), findsOneWidget);
+      final heading = t.widget<Text>(
+        find.byWidgetPredicate(
+          (w) => w is Text && w.textSpan?.toPlainText() == 'Light & air',
+        ),
+      );
+      expect(heading.style?.fontWeight, FontWeight.w700);
+      final rendered = t
+          .widgetList<Text>(find.byType(Text))
+          .map((w) => w.data ?? w.textSpan!.toPlainText())
+          .join('\n');
+      expect(rendered, contains(RegExp(r'Kitchen *\n *On')));
+      expect(rendered, contains('• Inside'));
+      expect(rendered, contains('• Outside'));
+      expect(rendered, isNot(matches(RegExp('https|hidden|body|<|##|[*]'))));
+      expect(find.byType(Image), findsNothing);
+      expect(client.watched, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'live template renders native text, updates, handles errors and disposes',
+    (t) async {
+      const source = '## {{ room }}';
+      await t.pumpWidget(card(source));
+      expect(text(source), findsNothing);
+      client.emit!('## <strong>Desk</strong>');
+      await t.pump();
+      expect(text('Desk'), findsOneWidget);
+      await t.pumpWidget(card(source));
+      expect(client.watched, [source]);
+      client.emit!('## Den');
+      await t.pump();
+      expect(text('Desk'), findsNothing);
+      expect(text('Den'), findsOneWidget);
+      client.emit!(null);
+      await t.pump();
+      expect(text('Markdown unavailable.'), findsOneWidget);
+      await t.pumpWidget(card('2 < 3 &amp; 4 > 1'));
+      expect(text('2 < 3 & 4 > 1'), findsOneWidget);
+      expect(client.cancelled, 1);
+      await t.pumpWidget(card('{% if true %}ok{% endif %}'));
+      await t.pumpWidget(const SizedBox());
+      expect(client.cancelled, 2);
+    },
+  );
+
+  test(
+    'unknown parents never start a live template and JavaScript is omitted',
+    () {
+      final normalizer = CardNormalizer();
+      final live = <String, dynamic>{
+        'type': 'markdown',
+        'content': '{{ room }}',
+      };
+      expect(normalizer.normalize(live, 'a').kind, 'markdown');
+      expect(
+        normalizer
+            .normalize({
+              'type': 'custom:test',
+              'cards': [live],
+            }, 'b')
+            .children
+            .single
+            .kind,
+        'placeholder',
+      );
+      expect(
+        normalizer.normalize({...live, 'content': '[[[ room ]]]'}, 'c').kind,
+        'placeholder',
+      );
+    },
+  );
+}

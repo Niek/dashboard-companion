@@ -1,0 +1,428 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/models/entity.dart';
+import '../lovelace/action_runner.dart';
+import '../lovelace/entity_presenter.dart';
+import '../lovelace/visibility.dart';
+
+import '../lovelace/card_normalizer.dart';
+import 'icons/mdi.dart';
+import 'tile_features.dart';
+import 'more_info.dart';
+
+class EntityCard extends StatefulWidget {
+  const EntityCard({
+    super.key,
+    required this.spec,
+    required this.actions,
+    required this.revision,
+    this.sheet = false,
+  });
+  final CardSpec spec;
+  final ActionRunner actions;
+  final Listenable revision;
+  final bool sheet;
+  @override
+  State<EntityCard> createState() => _EntityCardState();
+}
+
+class _EntityCardState extends State<EntityCard> {
+  final stops = <VoidCallback>[];
+  CardSpec get card => widget.spec;
+  ActionRunner get runner => widget.actions;
+  @override
+  void initState() {
+    super.initState();
+    _watch();
+  }
+
+  void _watch() {
+    final store = runner.client.store;
+    for (final id in {
+      if (card.id.isNotEmpty) card.id,
+      ...dependencies(card.options['visibility']),
+    }) {
+      stops.add(store.watch(id, _changed));
+    }
+    if (widget.sheet) widget.revision.addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  void _stop(EntityCard old) {
+    for (final stop in stops) {
+      stop();
+    }
+    stops.clear();
+    if (old.sheet) old.revision.removeListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(EntityCard old) {
+    super.didUpdateWidget(old);
+    if (old.spec != card ||
+        old.actions != runner ||
+        old.revision != widget.revision) {
+      _stop(old);
+      _watch();
+    }
+  }
+
+  @override
+  void dispose() {
+    _stop(widget);
+    super.dispose();
+  }
+
+  Future<bool> _confirm(String text) async {
+    final original = card;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Confirm action'),
+        content: Text(text),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    return mounted && accepted == true && original == card && runner.active;
+  }
+
+  void _failure() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Action failed or could not be confirmed. Check the current state.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _send(String service, Json data, {bool confirm = false}) async {
+    if (confirm && !await _confirm('${pretty(service)} ${card.id}?')) return;
+    if (!mounted) return;
+    try {
+      await runner.run(
+        card,
+        MediaQuery.sizeOf(context).width,
+        service,
+        data: data,
+        confirmed: confirm,
+      );
+    } catch (_) {
+      _failure();
+    }
+  }
+
+  void _show(CardSpec target) {
+    final current = widget;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: .82,
+        child: EntityCard(
+          spec: target,
+          actions: current.actions,
+          revision: current.revision,
+          sheet: true,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _dispatch(Json action) async {
+    final confirmation = action['confirmation'];
+    final url = action['action'] == 'url';
+    final confirm = url || confirmation == true || confirmation is Json;
+    if (confirm) {
+      final prompt = confirmation is Json
+          ? label(confirmation['text'], 'Run this action?')
+          : 'Run this action?';
+      if (!await _confirm(url ? '$prompt\n${action['url_path']}' : prompt)) {
+        return;
+      }
+    }
+    if (!mounted || !runner.active) return;
+    final client = runner.client;
+    final width = MediaQuery.sizeOf(context).width;
+    if (!card.visible(VisibilityRules(client.store, client.userId, width)) ||
+        client.switching ||
+        client.needsReload) {
+      return;
+    }
+    try {
+      switch (action['action']) {
+        case 'toggle':
+          await _send('toggle', {});
+        case 'perform-action' || 'call-service':
+          await runner.perform(card, width, action, confirmed: confirm);
+        case 'navigate':
+          if (!client.closed) runner.navigate?.call(action['navigation_path']);
+        case 'url':
+          if (!client.closed &&
+              !await launchUrl(
+                Uri.parse(action['url_path']),
+                mode: LaunchMode.externalApplication,
+              )) {
+            _failure();
+          }
+        case 'more-info':
+          final id = label(action['entity'], card.id);
+          if (id.isNotEmpty) {
+            _show(
+              id == card.id
+                  ? card
+                  : CardSpec(
+                      id,
+                      inheritedReadOnly: card.readOnly,
+                      options: {'visibility': card.options['visibility']},
+                    ),
+            );
+          }
+      }
+    } catch (_) {
+      _failure();
+    }
+  }
+
+  Widget _target(Widget child, {bool icon = false}) {
+    final client = runner.client;
+    VoidCallback? gesture(String field) {
+      final key = icon ? 'icon_$field' : field;
+      final action = card.action(key);
+      if (action == null) return null;
+      final kind = action['action'];
+      if (kind == 'toggle' &&
+          (!runner.canAct(card, MediaQuery.sizeOf(context).width) ||
+              !allowedService(card.id, client.store[card.id]!, 'toggle', {}))) {
+        return card.options.containsKey(key) ? null : () => _show(card);
+      }
+      if (kind != 'more-info' &&
+          (client.closed || client.needsReload || client.switching)) {
+        return null;
+      }
+      if (['perform-action', 'call-service'].contains(kind) &&
+          (!client.canWrite || runner.readOnly)) {
+        return null;
+      }
+      return () => _dispatch(action);
+    }
+
+    return InkWell(
+      onTap: gesture('tap_action'),
+      onDoubleTap: gesture('double_tap_action'),
+      onLongPress: gesture('hold_action'),
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final client = runner.client;
+    final width = MediaQuery.sizeOf(context).width;
+    final entity = client.store[card.id];
+    final opts = card.options;
+    final type = opts['type'] ?? 'tile';
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    if (!card.visible(VisibilityRules(client.store, client.userId, width)) ||
+        (card.id.isNotEmpty &&
+            (entity == null || !client.registry.visible(card.id))) ||
+        (widget.sheet && (!runner.active || client.needsReload))) {
+      return widget.sheet
+          ? const Center(child: Text('Entity unavailable.'))
+          : const SizedBox.shrink();
+    }
+    final p = entity == null
+        ? null
+        : EntityPresenter(card.id, entity, client.registry, options: opts);
+    final active = runner.canAct(card, width);
+    if (widget.sheet && p != null) {
+      return MoreInfo(presenter: p, canWrite: active, send: _send);
+    }
+    final color = p?.color(colors) ?? colors.primary;
+    final row = type == 'entities';
+    final heading = type == 'heading';
+    final badge = type == 'badge';
+    final iconToggles =
+        active &&
+        entity != null &&
+        card.tap(icon: true) == Tap.toggle &&
+        allowedService(card.id, entity, 'toggle', {});
+    final title = label(
+      opts['heading'],
+      p?.name ?? label(opts['name'], label(opts['title'])),
+    );
+    final name = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style:
+          (heading ? theme.textTheme.titleMedium : theme.textTheme.titleSmall)
+              ?.copyWith(fontWeight: FontWeight.w600),
+    );
+    final value = Text(
+      p?.value ?? '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: type == 'entity'
+          ? theme.textTheme.titleLarge
+          : theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+    );
+    final glyph =
+        p?.icon ??
+        mdi[label(opts['icon']).replaceFirst('mdi:', '')] ??
+        Icons.dashboard_outlined;
+    final icon = Icon(glyph, color: color, size: badge ? 16 : 20);
+    final symbol = DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color.withValues(alpha: .12),
+      ),
+      child: Padding(padding: const EdgeInsets.all(6), child: icon),
+    );
+    if (heading) {
+      return _target(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 5, 4, 1),
+          child: Row(
+            children: [
+              if (opts['icon'] != null) ...[icon, const SizedBox(width: 8)],
+              Expanded(child: name),
+            ],
+          ),
+        ),
+      );
+    }
+    final showValue =
+        p != null &&
+        opts['hide_state'] != true &&
+        opts['show_state'] != false &&
+        (!['button', 'shortcut'].contains(type) || opts['show_state'] == true);
+    final showName =
+        opts['show_name'] != false && (!badge || opts['show_name'] == true);
+    final showIcon = opts['show_icon'] != false;
+    final info = Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [if (showName) name, if (showValue) value],
+    );
+    Widget content;
+    if (badge || type == 'shortcut' || type == 'button') {
+      final vertical = type == 'button' && opts['vertical'] != false;
+      content = _target(
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: badge ? 5 : 10,
+          ),
+          child: vertical
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (showIcon) symbol,
+                    if (showName) name,
+                    if (showValue) value,
+                  ],
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (showIcon) ...[icon, const SizedBox(width: 6)],
+                    Flexible(child: info),
+                  ],
+                ),
+        ),
+      );
+    } else {
+      final vertical = !row && opts['vertical'] == true;
+      final iconTarget = Tooltip(
+        message: iconToggles ? 'Toggle $title' : title,
+        child: _target(
+          SizedBox(width: 48, height: 48, child: Center(child: symbol)),
+          icon: true,
+        ),
+      );
+      final body = _target(
+        Container(
+          constraints: BoxConstraints(minHeight: row || vertical ? 48 : 52),
+          alignment: vertical ? Alignment.center : Alignment.centerLeft,
+          padding: const EdgeInsets.only(right: 6, left: 2),
+          child: row
+              ? Row(
+                  children: [
+                    Expanded(child: name),
+                    if (!iconToggles) Flexible(child: value),
+                  ],
+                )
+              : info,
+        ),
+      );
+      content = vertical
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [if (showIcon) iconTarget, body],
+            )
+          : Row(
+              children: [
+                if (showIcon) iconTarget,
+                Expanded(child: body),
+                if (row && iconToggles)
+                  Switch(
+                    value: p!.active,
+                    onChanged: (_) =>
+                        _dispatch(card.action('icon_tap_action')!),
+                  ),
+              ],
+            );
+      if (type == 'tile' && active && p != null && opts['features'] is List) {
+        content = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            content,
+            for (final (i, f) in objects(opts['features']).indexed)
+              TileFeature(
+                key: ValueKey((card.id, i, f['type'], runner)),
+                type: label(f['type']),
+                presenter: p,
+                send: _send,
+              ),
+          ],
+        );
+      }
+    }
+    return Material(
+      color: colors.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(
+        row
+            ? 10
+            : badge
+            ? 32
+            : 13,
+      ),
+      child: content,
+    );
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "title": "Living room",
+  "views": [
+    {
+      "type": "sections", "path": "main", "title": "Overview", "icon": "mdi:home-outline",
+      "badges": ["sensor.temp", {"type": "entity", "entity": "sensor.power"}],
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {"type": "heading", "heading": "Lighting", "icon": "mdi:lightbulb-group-outline"},
+            {"type": "tile", "entity": "light.desk", "grid_options": {"columns": 6},
+              "icon_tap_action": {"action": "toggle", "confirmation": {"text": "Change the lamp?"}},
+              "hold_action": {"action": "navigate", "navigation_path": "/lovelace/details"}},
+            {"type": "tile", "entity": "light.wall", "grid_options": {"columns": 6}},
+            {"type": "tile", "entity": "light.ceiling", "features": [{"type": "light-brightness"}]}
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {"type": "heading", "heading": "Windows", "icon": "mdi:window-shutter"},
+            {"type": "tile", "entity": "cover.garden", "features": [{"type": "cover-position"}]},
+            {"type": "horizontal-stack", "cards": [
+              {"type": "shortcut", "icon": "mdi:arrow-right", "name": "Details", "tap_action": {"action": "navigate", "navigation_path": "/lovelace/details"}},
+              {"type": "button", "name": "Kitchen", "icon": "mdi:silverware", "vertical": false,
+                "tap_action": {"action": "navigate", "navigation_path": "/dashboard-kitchen/1"}}
+            ]},
+            {"type": "conditional", "conditions": [{"condition": "state", "entity": "sensor.other", "state": "on"}],
+              "card": {"type": "markdown", "content": "## <span>Garden</span>\nThe **garden door** is open."}}
+          ]
+        }
+      ]
+    },
+    {"title": "Sensors", "path": "sensors", "icon": "mdi:thermometer", "cards": [
+      {"type": "entities", "title": "Room sensors", "entities": ["sensor.temp", "sensor.power"]}
+    ]},
+    {"title": "Lamp details", "path": "details", "subview": true, "back_path": "/lovelace/main",
+      "type": "panel", "cards": [{"type": "tile", "entity": "light.desk"}]},
+    {"title": "Personal", "visible": [{"user": "other"}], "cards": []}
+  ]
+}

@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.env.*
+/private/
+/app/private/
+*.jks
+*.keystore
+key.properties
+/AGENTS.md
+/plan.md
+/docs/phase-*.md

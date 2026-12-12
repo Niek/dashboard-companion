@@ -1,0 +1,475 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dashboard_companion/core/client/ha_client.dart';
+import 'package:dashboard_companion/core/models/entity.dart';
+import 'package:dashboard_companion/lovelace/card_normalizer.dart';
+import 'package:dashboard_companion/lovelace/inventory.dart';
+import 'package:dashboard_companion/state/layout_cache.dart';
+import 'package:dashboard_companion/ui/entity_card.dart';
+import 'package:dashboard_companion/ui/home.dart';
+import 'package:dashboard_companion/ui/tile_features.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'home_test.dart' show TestClient;
+
+Json fixture() =>
+    jsonDecode(File('test/fixtures/lounge.json').readAsStringSync()) as Json;
+
+Json state(String value, String name, [Json attrs = const {}]) => {
+  's': value,
+  'lc': 1,
+  'c': 'x',
+  'a': {'friendly_name': name, ...attrs},
+};
+
+TestClient panel() {
+  final client = TestClient();
+  client.metadata['auth/current_user'] = {'id': 'panel'};
+  client.panels.addAll({
+    for (final path in ['lovelace', 'dashboard-kitchen', 'admin'])
+      path: {
+        'url_path': path,
+        'component_name': 'lovelace',
+        'require_admin': path == 'admin',
+      },
+  });
+  client.store.apply({
+    'a': {
+      'light.wall': state('on', 'Wall'),
+      'light.ceiling': state('on', 'Ceiling', {
+        'brightness': 170,
+        'supported_color_modes': ['brightness'],
+      }),
+      'sensor.temp': state('21.5', 'Temperature', {
+        'device_class': 'temperature',
+        'unit_of_measurement': '°C',
+      }),
+      'sensor.power': state('140', 'Power', {
+        'device_class': 'power',
+        'unit_of_measurement': 'W',
+      }),
+      'cover.garden': state('open', 'Garden blinds', {
+        'current_position': 40,
+        'supported_features': 15,
+      }),
+    },
+  });
+  return client;
+}
+
+Future<void> mount(
+  WidgetTester t,
+  TestClient client,
+  Json config, {
+  Size size = const Size(480, 960),
+  Brightness mode = Brightness.light,
+  bool cached = false,
+  void Function(String)? reload,
+}) async {
+  t.view.devicePixelRatio = 1;
+  t.view.physicalSize = size;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  await t.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        fontFamily: 'Roboto',
+        visualDensity: VisualDensity.compact,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xff007c74),
+          brightness: mode,
+        ),
+      ),
+      home: HomePage(
+        client: client,
+        dashboard: Dashboard(
+          'lovelace',
+          cached ? 'cached' : 'lovelace',
+          config,
+        ),
+        readOnly: false,
+        logout: () {},
+        reload: reload ?? (_) {},
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final root = Platform.environment['FLUTTER_ROOT']!;
+    final fonts = '$root/bin/cache/artifacts/material_fonts';
+    Future<void> font(String family, String path) async {
+      final loader = FontLoader(family)
+        ..addFont(
+          Future.value(ByteData.sublistView(File(path).readAsBytesSync())),
+        );
+      await loader.load();
+    }
+
+    await font('Roboto', '$fonts/Roboto-Regular.ttf');
+    await font('MaterialIcons', '$fonts/MaterialIcons-Regular.otf');
+    await font('MDI', 'assets/fonts/materialdesignicons-webfont.ttf');
+  });
+
+  for (final size in [
+    const Size(480, 480),
+    const Size(393, 817),
+    const Size(480, 960),
+    const Size(360, 800),
+  ]) {
+    for (final mode in Brightness.values) {
+      testWidgets('dashboard $size $mode', (t) async {
+        final client = panel();
+        await mount(t, client, fixture(), size: size, mode: mode);
+        expect(find.text('Personal'), findsNothing);
+        expect(find.text('Lamp details'), findsNothing);
+        expect(find.text('21.5 °C'), findsOneWidget);
+        expect(find.text('140 W'), findsOneWidget);
+        await expectLater(
+          find.byType(Scaffold),
+          matchesGoldenFile(
+            'goldens/${size.width.toInt()}x${size.height.toInt()}-${mode.name}.png',
+          ),
+        );
+      });
+    }
+  }
+
+  testWidgets(
+    'separate gestures, confirmations, subview back and cross-dashboard navigation',
+    (t) async {
+      final client = panel();
+      String? requested;
+      await mount(t, client, fixture(), reload: (path) => requested = path);
+      final icon = find.byTooltip('Toggle Reading lamp');
+      await t.tap(icon);
+      await t.pumpAndSettle();
+      expect(find.text('Change the lamp?'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(client.calls, 0);
+      await t.tap(icon);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Confirm'));
+      await t.pumpAndSettle();
+      expect(client.calls, 1);
+      expect(find.text('Power'), findsNothing);
+      await t.longPress(find.text('Reading lamp'));
+      await t.pumpAndSettle();
+      expect(find.text('Lamp details'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('Overview'), findsOneWidget);
+      await t.tap(find.widgetWithText(ChoiceChip, 'Sensors'));
+      await t.pumpAndSettle();
+      expect(find.text('Room sensors'), findsOneWidget);
+      await t.tap(find.widgetWithText(ChoiceChip, 'Overview'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Kitchen'));
+      await t.pumpAndSettle();
+      expect(requested, 'dashboard-kitchen');
+      await t.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            client: client,
+            dashboard: Dashboard(requested!, 'lovelace', {
+              'views': [
+                {'title': 'First view'},
+                {
+                  'cards': [
+                    {'type': 'heading', 'heading': 'Kitchen view'},
+                  ],
+                },
+              ],
+            }),
+            readOnly: false,
+            logout: () {},
+            reload: (path) => requested = path,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Kitchen view'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'nested unknown controls stay read-only and ancestor visibility follows live changes',
+    (t) async {
+      final client = panel();
+      await mount(t, client, {
+        'views': [
+          {
+            'type': 'sections',
+            'sections': [
+              {
+                'visibility': [
+                  {
+                    'condition': 'state',
+                    'entity': 'sensor.other',
+                    'state': 'on',
+                  },
+                ],
+                'cards': [
+                  {
+                    'type': 'custom:group',
+                    'cards': [
+                      {
+                        'type': 'vertical-stack',
+                        'cards': [
+                          {
+                            'type': 'tile',
+                            'entity': 'light.desk',
+                            'features': [
+                              {'type': 'toggle'},
+                            ],
+                          },
+                          {
+                            'type': 'entities',
+                            'entities': ['light.wall'],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      expect(find.byType(Switch), findsNothing);
+      await t.tap(find.text('Reading lamp'));
+      await t.pumpAndSettle();
+      expect(find.text('Read-only'), findsOneWidget);
+      client.store.apply({
+        'r': ['sensor.other'],
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Entity unavailable.'), findsOneWidget);
+      expect(find.text('Wall'), findsNothing);
+      expect(client.calls, 0);
+    },
+  );
+
+  testWidgets(
+    'slider coalesces updates, flushes release and cancels after disposal',
+    (t) async {
+      final sent = <double>[];
+      final ack = Completer<void>();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LiveSlider(
+              min: 0,
+              max: 100,
+              current: 0,
+              submit: (v) async {
+                sent.add(v);
+                await ack.future;
+              },
+            ),
+          ),
+        ),
+      );
+      final slider = t.widget<Slider>(find.byType(Slider));
+      for (var i = 1; i < 20; i++) {
+        slider.onChanged!(i.toDouble());
+      }
+      expect(sent, [1]);
+      slider.onChangeEnd!(55);
+      ack.complete();
+      await t.pump();
+      expect(sent, [1, 55]);
+      slider.onChanged!(60);
+      slider.onChanged!(70);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+      expect(sent, [1, 55, 60]);
+    },
+  );
+
+  for (final type in ['masonry', 'sidebar', 'sections', 'panel']) {
+    testWidgets('$type builds long nested stacks lazily and scrolls', (
+      t,
+    ) async {
+      final cards = [
+        {
+          'type': 'vertical-stack',
+          'cards': [
+            for (var i = 0; i < 200; i++)
+              {'type': 'tile', 'entity': 'light.desk', 'name': 'Lamp $i'},
+          ],
+        },
+      ];
+      await mount(t, panel(), {
+        'views': [
+          {
+            'type': type,
+            if (type == 'sections')
+              'sections': [
+                {'cards': cards},
+              ]
+            else
+              'cards': cards,
+          },
+        ],
+      }, size: const Size(1000, 600));
+      expect(find.byType(EntityCard).evaluate().length, lessThan(60));
+      expect(find.text('Lamp 199'), findsNothing);
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -500));
+      await t.pumpAndSettle();
+      expect(find.text('Lamp 0'), findsNothing);
+    });
+  }
+
+  testWidgets(
+    'cached preview has geometry only, with no protected values or controls',
+    (t) async {
+      final config = fixture();
+      final preview = layoutPreview(Dashboard('lovelace', 'lovelace', config))!;
+      expect(
+        jsonEncode(preview),
+        isNot(
+          matches(
+            RegExp(
+              'lamp|entity|sensor|garden|action|/lovelace',
+              caseSensitive: false,
+            ),
+          ),
+        ),
+      );
+      await mount(t, panel()..close(), preview, cached: true);
+      expect(find.textContaining('Cached layout'), findsOneWidget);
+      expect(find.byType(EntityCard), findsNothing);
+      expect(find.byType(Slider), findsNothing);
+      config['views'][0]['visible'] = false;
+      expect(layoutPreview(Dashboard('lovelace', 'lovelace', config)), isNull);
+    },
+  );
+
+  test(
+    'shared report counts each configured card including conditional child',
+    () {
+      final config = fixture();
+      final normalizer = CardNormalizer()..dashboard(config);
+      final inventory = Inventory()..add(config);
+      expect(normalizer.entries.map((c) => c.path).toSet(), hasLength(13));
+      expect(inventory.cards, 13);
+      expect(inventory.report()['support'], {
+        'supported': 11,
+        'simplified': 1,
+        'adapted': 1,
+      });
+    },
+  );
+  testWidgets(
+    'dashboard picker filters admin routes and offers sign-out when offline',
+    (t) async {
+      final client = panel();
+      String? selection;
+      await mount(t, client, fixture(), reload: (path) => selection = path);
+      await t.tap(find.byTooltip('Dashboards'));
+      await t.pumpAndSettle();
+      expect(find.text('admin'), findsNothing);
+      await t.tap(find.text('dashboard-kitchen'));
+      await t.pumpAndSettle();
+      expect(selection, 'dashboard-kitchen');
+      client.close();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Dashboards'));
+      await t.pumpAndSettle();
+      expect(find.text('Sign out'), findsOneWidget);
+      expect(
+        t.widget<ListTile>(find.widgetWithText(ListTile, 'Home')).enabled,
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'disabled icon consumes no body action, independent double tap and hold',
+    (t) async {
+      final client = panel();
+      final config = fixture();
+      final tile = config['views'][0]['sections'][0]['cards'][1];
+      tile['icon_tap_action'] = {'action': 'none'};
+      tile['icon_double_tap_action'] = {'action': 'toggle'};
+      tile['icon_hold_action'] = {'action': 'more-info'};
+      await mount(t, client, config);
+      final icon = find.byTooltip('Reading lamp');
+      await t.tap(icon);
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Power'), findsNothing);
+      expect(client.calls, 0);
+      await t.tap(icon);
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tap(icon);
+      await t.pumpAndSettle();
+      expect(client.calls, 1);
+      await t.longPress(icon);
+      await t.pumpAndSettle();
+      expect(find.text('Power'), findsOneWidget);
+      expect(find.text('Lamp details'), findsNothing);
+    },
+  );
+
+  testWidgets('returning from a tab preserves the scrolled view', (t) async {
+    final client = panel();
+    final config = fixture();
+    config['views'][0] = {
+      'title': 'List',
+      'cards': [
+        for (var i = 0; i < 60; i++)
+          {'type': 'tile', 'entity': 'light.desk', 'name': 'Lamp $i'},
+      ],
+    };
+    await mount(t, client, config);
+    await t.drag(find.byType(CustomScrollView), const Offset(0, -920));
+    await t.pumpAndSettle();
+    double offset() => t
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position
+        .pixels;
+    final position = offset();
+    expect(position, greaterThan(0));
+    await t.tap(find.widgetWithText(ChoiceChip, 'Sensors'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(offset(), position);
+  });
+  testWidgets('sections pair default tiles and respect explicit full width', (
+    t,
+  ) async {
+    final config = fixture();
+    final cards = config['views'][0]['sections'][0]['cards'] as List;
+    cards[1].remove('grid_options');
+    cards[2].remove('grid_options');
+    cards.add({
+      'type': 'tile',
+      'entity': 'sensor.temp',
+      'name': 'Full',
+      'grid_options': {'columns': 12},
+    });
+    await mount(t, panel(), config, size: const Size(393, 817));
+    Rect tile(String name) => t.getRect(find.widgetWithText(EntityCard, name));
+    expect(tile('Wall').top, tile('Reading lamp').top);
+    expect(tile('Wall').height, inInclusiveRange(48, 54));
+    expect(tile('Full').width, greaterThan(2 * tile('Wall').width));
+    expect(tile('Ceiling').width, tile('Full').width);
+  });
+}

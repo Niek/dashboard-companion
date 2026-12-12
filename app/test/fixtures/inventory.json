@@ -1,0 +1,64 @@
+{
+  "dashboards": 5,
+  "totalCards": 325,
+  "maxDepth": 3,
+  "cards": {
+    "tile": 110,
+    "heading": 79,
+    "horizontal-stack": 41,
+    "markdown": 27,
+    "picture-entity": 18,
+    "shortcut": 11,
+    "button": 10,
+    "gauge": 4,
+    "grid": 4,
+    "conditional": 3,
+    "custom:auto-entities": 2,
+    "custom:battery-state-card": 2,
+    "custom:mini-media-player": 2,
+    "entities": 2,
+    "humidifier": 2,
+    "map": 2,
+    "vertical-stack": 2,
+    "weather-forecast": 2,
+    "custom:magister-school-card": 1,
+    "thermostat": 1
+  },
+  "nesting": {
+    "depth_1": 219,
+    "depth_2": 102,
+    "depth_3": 4
+  },
+  "gestures": {
+    "tap_action": 62,
+    "icon_tap_action": 19,
+    "hold_action": 8
+  },
+  "actions": {
+    "more-info": 40,
+    "perform-action": 28,
+    "toggle": 14,
+    "navigate": 7
+  },
+  "features": {
+    "cover-position": 28,
+    "toggle": 12,
+    "light-brightness": 4,
+    "humidifier-toggle": 2,
+    "target-humidity": 2,
+    "climate-hvac-modes": 1,
+    "target-temperature": 1
+  },
+  "visibility": {
+    "visibility": 7,
+    "conditions": 3
+  },
+  "conditions": {
+    "state": 7,
+    "numeric_state": 3
+  },
+  "strategies": {
+    "areas": 1,
+    "map": 1
+  }
+}
