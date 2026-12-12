@@ -29,7 +29,7 @@ flutter build apk --release --split-per-abi --target-platform android-arm,androi
 flutter build ios --release --no-codesign
 ```
 
-The [Android workflow](.github/workflows/android-apk.yml) runs the tests on macOS to match the pixel-exact screenshot baselines and builds both ARM APKs on Ubuntu. CI and local builds without an upload key use a debug signing key. Use the same key for in-place upgrades. Install the matching ABI from `app/build/app/outputs/flutter-apk/`.
+The [Android workflow](.github/workflows/android-apk.yml) runs tests and builds both ARM APKs on Ubuntu. CI and local builds without an upload key use a debug signing key. Use the same key for in-place upgrades. Install the matching ABI from `app/build/app/outputs/flutter-apk/`.
 
 ```sh
 adb devices -l
