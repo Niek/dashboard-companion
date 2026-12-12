@@ -551,6 +551,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     );
     return LayoutBuilder(
       builder: (_, box) => CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           ..._header(box.maxWidth),
           SliverPadding(

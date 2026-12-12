@@ -105,7 +105,7 @@ Future<void> mount(
         ),
         readOnly: false,
         logout: () {},
-        reload: reload ?? (_) {},
+        reload: (path) async => reload?.call(path),
       ),
     ),
   );
@@ -205,7 +205,7 @@ void main() {
             }),
             readOnly: false,
             logout: () {},
-            reload: (path) => requested = path,
+            reload: (path) async => requested = path,
           ),
         ),
       );

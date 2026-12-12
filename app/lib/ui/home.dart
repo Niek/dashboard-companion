@@ -23,7 +23,7 @@ class HomePage extends StatefulWidget {
   final Dashboard dashboard;
   final bool readOnly;
   final VoidCallback logout;
-  final void Function(String path) reload;
+  final Future<void> Function(String path) reload;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -34,6 +34,7 @@ class _HomePageState extends State<HomePage> {
   late ActionRunner actions;
   final revision = ValueNotifier(0);
   bool rows = false;
+  bool _pullRefreshing = false;
   List<Section> groups = [];
   final history = <(String, String?)>[];
   String? selected;
@@ -129,6 +130,16 @@ class _HomePageState extends State<HomePage> {
     return path != 'lovelace' ||
         panel['title'] != null ||
         panel['config'] != null;
+  }
+
+  Future<void> _pullToRefresh() async {
+    if (client.refreshing || _pullRefreshing) return;
+    setState(() => _pullRefreshing = true);
+    try {
+      await widget.reload(widget.dashboard.path);
+    } finally {
+      if (mounted) setState(() => _pullRefreshing = false);
+    }
   }
 
   Future<void> _picker() async {
@@ -271,7 +282,7 @@ class _HomePageState extends State<HomePage> {
     final cached = dashboard.component == 'cached';
     final areas = dashboard.areas != null;
     final lovelace = dashboard.hasViews || cached || areas;
-    final refreshing = client.refreshing;
+    final refreshing = client.refreshing || _pullRefreshing;
     final stale = client.closed || refreshing;
     final back =
         history.isNotEmpty ||
@@ -365,7 +376,7 @@ class _HomePageState extends State<HomePage> {
               onPressed: refreshing
                   ? null
                   : () => widget.reload(dashboard.path),
-              icon: refreshing
+              icon: refreshing && !_pullRefreshing
                   ? const SizedBox.square(
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
@@ -391,6 +402,7 @@ class _HomePageState extends State<HomePage> {
         ),
         body: _DashboardBody(
           refreshing: refreshing,
+          onRefresh: _pullToRefresh,
           child: Column(
             children: [
               if (client.closed)
@@ -449,6 +461,7 @@ class _HomePageState extends State<HomePage> {
                 child: problem != null
                     ? Center(
                         child: SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.all(24),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -488,6 +501,7 @@ class _HomePageState extends State<HomePage> {
                       )
                     : CustomScrollView(
                         key: PageStorageKey((dashboard.path, rows)),
+                        physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
                           if (dashboard.component == 'lovelace')
                             const SliverToBoxAdapter(
@@ -574,15 +588,23 @@ class _HomePageState extends State<HomePage> {
 }
 
 class _DashboardBody extends StatelessWidget {
-  const _DashboardBody({required this.refreshing, required this.child});
+  const _DashboardBody({
+    required this.refreshing,
+    required this.onRefresh,
+    required this.child,
+  });
   final bool refreshing;
+  final RefreshCallback onRefresh;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => SafeArea(
     child: ExcludeFocus(
       excluding: refreshing,
-      child: IgnorePointer(ignoring: refreshing, child: child),
+      child: IgnorePointer(
+        ignoring: refreshing,
+        child: RefreshIndicator(onRefresh: onRefresh, child: child),
+      ),
     ),
   );
 }

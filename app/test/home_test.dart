@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dashboard_companion/core/client/ha_client.dart';
 import 'package:dashboard_companion/core/models/entity.dart';
 import 'package:dashboard_companion/lovelace/action_runner.dart';
@@ -39,6 +41,52 @@ class TestClient extends HaClient {
 }
 
 void main() {
+  for (final dashboard in [
+    Dashboard('home', 'home', null),
+    Dashboard('kitchen', 'lovelace', {
+      'views': [
+        {'title': 'Kitchen', 'cards': []},
+      ],
+    }),
+  ]) {
+    testWidgets('pull to refresh short ${dashboard.path} dashboard', (t) async {
+      final client = TestClient();
+      addTearDown(client.close);
+      final pending = Completer<void>();
+      final requests = <String>[];
+      await t.pumpWidget(
+        MaterialApp(
+          home: HomePage(
+            client: client,
+            dashboard: dashboard,
+            readOnly: false,
+            logout: () {},
+            reload: (path) {
+              requests.add(path);
+              return pending.future;
+            },
+          ),
+        ),
+      );
+      final view = find.byType(CustomScrollView);
+      await t.drag(view, const Offset(0, 40));
+      await t.pumpAndSettle();
+      expect(requests, isEmpty);
+      await t.drag(view, const Offset(0, 300));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      expect(requests, [dashboard.path]);
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byTooltip('Refresh'), findsNothing);
+      pending.complete();
+      await t.pumpAndSettle();
+      expect(find.byType(RefreshProgressIndicator), findsNothing);
+      expect(find.byTooltip('Refresh'), findsOneWidget);
+      expect(client.calls, 0);
+    });
+  }
+
   testWidgets('picker skips only the unconfigured /lovelace panel', (t) async {
     final client = TestClient();
     addTearDown(() => client.close());
@@ -58,7 +106,7 @@ void main() {
           dashboard: Dashboard('home', 'home', null),
           readOnly: false,
           logout: () {},
-          reload: (path) => selection = path,
+          reload: (path) async => selection = path,
         ),
       ),
     );
@@ -99,7 +147,7 @@ void main() {
             dashboard: Dashboard('home', 'home', null),
             readOnly: false,
             logout: () {},
-            reload: (_) {},
+            reload: (_) async {},
           ),
         ),
       );
@@ -289,7 +337,7 @@ void main() {
           }),
           readOnly: false,
           logout: () {},
-          reload: (path) => selected = path,
+          reload: (path) async => selected = path,
         ),
       ),
     );
