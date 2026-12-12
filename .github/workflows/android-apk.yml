@@ -21,14 +21,34 @@ concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
+  test:
+    name: Analyze and test
+    # Match the macOS renderer used for the pixel-exact dashboard goldens.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.50.1'
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test --no-pub
+
   build:
-    name: Test and build ARM APKs
+    name: Build ARM APKs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: app
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,12 +77,6 @@ jobs:
 
       - name: Resolve dependencies
         run: flutter pub get --enforce-lockfile
-
-      - name: Analyze Dart code
-        run: flutter analyze
-
-      - name: Run tests
-        run: flutter test --no-pub
 
       - name: Build APK
         run: |
