@@ -299,6 +299,53 @@ void main() {
     },
   );
 
+  testWidgets('a single switch follows the tile width in a horizontal stack', (
+    t,
+  ) async {
+    final client = panel();
+    final config = fixture();
+    config['views'][0]['sections'] = [
+      {
+        'cards': [
+          {
+            'type': 'horizontal-stack',
+            'cards': [
+              {
+                'type': 'tile',
+                'entity': 'light.desk',
+                'name': 'Tuin',
+                'features': [
+                  {'type': 'toggle'},
+                ],
+              },
+              {'type': 'tile', 'entity': 'light.wall'},
+            ],
+          },
+        ],
+      },
+    ];
+    await mount(t, client, config, size: const Size(668, 800));
+    final toggle = find.byType(Switch);
+    final tile = find.widgetWithText(EntityCard, 'Tuin');
+    expect(t.getCenter(toggle).dy, t.getCenter(tile).dy);
+    expect(t.getTopLeft(toggle).dx, greaterThan(t.getCenter(tile).dx));
+    expect(
+      t.getSize(tile).height,
+      t.getSize(find.widgetWithText(EntityCard, 'Wall')).height,
+    );
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(client.calls, 1);
+
+    t.view.physicalSize = const Size(320, 800);
+    await t.pumpAndSettle();
+    expect(t.getCenter(toggle).dx, t.getCenter(tile).dx);
+    expect(
+      t.getTopLeft(toggle).dy,
+      greaterThan(t.getBottomLeft(find.text('Tuin')).dy),
+    );
+  });
+
   Json columnDashboard(String type, {int? limit, int count = 5}) {
     final cards = [
       for (var i = 0; i < count; i++)

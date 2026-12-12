@@ -21,11 +21,13 @@ class EntityCard extends StatefulWidget {
     required this.spec,
     required this.actions,
     required this.revision,
+    this.tileWidth,
     this.sheet = false,
   });
   final CardSpec spec;
   final ActionRunner actions;
   final Listenable revision;
+  final double? tileWidth;
   final bool sheet;
   @override
   State<EntityCard> createState() => _EntityCardState();
@@ -472,6 +474,28 @@ class _EntityCardState extends State<EntityCard> {
               : info,
         ),
       );
+      final features = [
+        if (type == 'tile' && active && p != null)
+          for (final (i, f) in objects(opts['features']).indexed)
+            TileFeature(
+              key: ValueKey((card.id, i, f['type'], runner)),
+              type: label(f['type']),
+              controls: f.containsKey('controls')
+                  ? (f['controls'] is List ? f['controls'] as List : const [])
+                  : null,
+              presenter: p,
+              send: _send,
+            ),
+      ];
+      // Reserve the icon and switch hit areas plus space for a scaled label.
+      final inlineToggle =
+          !vertical &&
+          features.length == 1 &&
+          features.single.type == 'toggle' &&
+          (widget.tileWidth ?? 0) >=
+              (showIcon ? 48 : 0) +
+                  68 +
+                  6 * MediaQuery.textScalerOf(context).scale(14);
       content = vertical
           ? Column(
               mainAxisSize: MainAxisSize.min,
@@ -481,6 +505,11 @@ class _EntityCardState extends State<EntityCard> {
               children: [
                 if (showIcon) iconTarget,
                 Expanded(child: body),
+                if (inlineToggle)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: features.single,
+                  ),
                 if (row && iconToggles)
                   Switch(
                     value: p!.active,
@@ -489,22 +518,10 @@ class _EntityCardState extends State<EntityCard> {
                   ),
               ],
             );
-      if (type == 'tile' && active && p != null && opts['features'] is List) {
+      if (features.isNotEmpty && !inlineToggle) {
         content = Column(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            content,
-            for (final (i, f) in objects(opts['features']).indexed)
-              TileFeature(
-                key: ValueKey((card.id, i, f['type'], runner)),
-                type: label(f['type']),
-                controls: f.containsKey('controls')
-                    ? (f['controls'] is List ? f['controls'] as List : const [])
-                    : null,
-                presenter: p,
-                send: _send,
-              ),
-          ],
+          children: [content, ...features],
         );
       }
     }

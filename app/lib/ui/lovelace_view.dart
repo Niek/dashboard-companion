@@ -126,14 +126,15 @@ class _LovelaceViewState extends State<LovelaceView> {
     super.dispose();
   }
 
-  Widget _entity(CardSpec spec) => EntityCard(
+  Widget _entity(CardSpec spec, {double? tileWidth}) => EntityCard(
     key: ValueKey(spec.id),
     spec: spec,
+    tileWidth: tileWidth,
     actions: widget.actions,
     revision: widget.revision,
   );
 
-  Widget _leaf(NormalizedCard card) {
+  Widget _leaf(NormalizedCard card, double width) {
     final theme = Theme.of(context);
     if (widget.cached) {
       return Container(
@@ -164,7 +165,7 @@ class _LovelaceViewState extends State<LovelaceView> {
         title: label(card.source['title']),
       );
     }
-    return _entity(card.spec);
+    return _entity(card.spec, tileWidth: width);
   }
 
   NormalizedCard? _generate(NormalizedCard node) {
@@ -207,7 +208,9 @@ class _LovelaceViewState extends State<LovelaceView> {
     switch (node.kind) {
       case 'custom:auto-entities':
         final child = node.generated!;
-        return child == node ? [() => _leaf(node)] : _expand(child, width);
+        return child == node
+            ? [() => _leaf(node, width)]
+            : _expand(child, width);
       case 'vertical-stack' || 'conditional':
         return [for (final child in node.children) ..._expand(child, width)];
       case 'horizontal-stack' || 'grid':
@@ -231,7 +234,7 @@ class _LovelaceViewState extends State<LovelaceView> {
         ];
       case 'picture-glance':
         return [
-          () => _leaf(node),
+          () => _leaf(node, width),
           for (final row in node.rows) () => _entity(row),
         ];
       case 'entities':
@@ -248,7 +251,7 @@ class _LovelaceViewState extends State<LovelaceView> {
           for (final row in node.rows) () => _entity(row),
         ];
       default:
-        return [() => _leaf(node)];
+        return [() => _leaf(node, width)];
     }
   }
 
