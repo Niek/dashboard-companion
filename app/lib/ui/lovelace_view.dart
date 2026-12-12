@@ -452,27 +452,28 @@ class _LovelaceViewState extends State<LovelaceView> {
     );
   }
 
-  Widget _layout(double width) {
+  Widget _layout(double viewport) {
     final type = view['type'] ?? (view['panel'] == true ? 'panel' : 'masonry');
+    final width = viewport - 2 * _inset;
     final limit = view['max_columns'];
-    final count = min(
-      limit is int && limit > 0 ? limit : 4,
-      width < 520 - 2 * _inset
-          ? 1
-          : width <= 900 - 2 * _inset
-          ? 2
-          : width < 1250
-          ? 3
-          : 4,
-    );
+    final maxColumns = limit is int && limit > 0 ? limit : 4;
     if (type == 'sections') {
+      // Match HA's fit calculation (one gap on each edge and between
+      // sections), then render the columns with our compact spacing.
+      final gap = viewport <= 600 ? 8 : 32;
+      final fit = (viewport - gap) ~/ (320 + gap);
+      final count = max(1, min(fit, min(maxColumns, sections.length)));
+      final gaps = _gap * (count - 1);
+      final bodyWidth = min(width, 500.0 * count + gaps);
+      final columnWidth = (bodyWidth - gaps) / count;
       final columns = List.generate(count, (_) => <_Item>[]);
       for (final (i, group) in sections.indexed) {
-        columns[i % count].addAll(
-          _section(group, (width - _gap * (count - 1)) / count),
-        );
+        columns[i % count].addAll(_section(group, columnWidth));
       }
-      return _columns(columns);
+      return SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: (width - bodyWidth) / 2),
+        sliver: _columns(columns),
+      );
     }
     if (type == 'sidebar') {
       bool side(NormalizedCard n) =>
@@ -500,7 +501,8 @@ class _LovelaceViewState extends State<LovelaceView> {
     if (type != 'masonry') {
       return const SliverToBoxAdapter(child: Text('Unsupported view layout.'));
     }
-    final n = min(3, count);
+    // HA Masonry adds a column every 300 px, up to four.
+    final n = min(maxColumns, (viewport ~/ 300).clamp(1, 4));
     final items = [
       for (final card in main) ..._expand(card, (width - _gap * (n - 1)) / n),
     ];
@@ -534,7 +536,7 @@ class _LovelaceViewState extends State<LovelaceView> {
           ..._header(box.maxWidth),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(_inset, 2, _inset, 8),
-            sliver: _layout(box.maxWidth - _inset * 2),
+            sliver: _layout(box.maxWidth),
           ),
         ],
       ),

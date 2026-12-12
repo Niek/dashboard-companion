@@ -299,6 +299,91 @@ void main() {
     },
   );
 
+  Json columnDashboard(String type, {int? limit, int count = 5}) {
+    final cards = [
+      for (var i = 0; i < count; i++)
+        {
+          'type': 'tile',
+          'entity': 'light.wall',
+          'name': 'Lamp $i',
+          'grid_options': {'columns': 12},
+        },
+    ];
+    return {
+      'views': [
+        {
+          'type': type,
+          'max_columns': ?limit,
+          if (type == 'sections')
+            'sections': [
+              for (final card in cards)
+                {
+                  'cards': [card],
+                },
+            ]
+          else
+            'cards': cards,
+        },
+      ],
+    };
+  }
+
+  Future<void> checkColumns(WidgetTester t, double width, int expected) async {
+    t.view.physicalSize = Size(width, 800);
+    await t.pumpAndSettle();
+    final cards = find.byType(EntityCard);
+    expect(cards, findsNWidgets(5));
+    final positions = {
+      for (var i = 0; i < 5; i++) t.getTopLeft(cards.at(i)).dx,
+    };
+    expect(positions, hasLength(expected), reason: 'At width $width');
+  }
+
+  testWidgets('sections resize at HA breakpoints and centre a narrow view', (
+    t,
+  ) async {
+    await mount(t, panel(), columnDashboard('sections'));
+    await checkColumns(t, 320, 1);
+    await checkColumns(t, 668, 1);
+    final first = find.byType(EntityCard).first;
+    expect(t.getSize(first).width, 500);
+    expect(t.getCenter(first).dx, 334);
+    await checkColumns(t, 735, 1);
+    await checkColumns(t, 736, 2);
+    await checkColumns(t, 1087, 2);
+    await checkColumns(t, 1088, 3);
+    await checkColumns(t, 1439, 3);
+    await checkColumns(t, 1440, 4);
+    await checkColumns(t, 1800, 4);
+    await checkColumns(t, 668, 1);
+  });
+
+  testWidgets('sections respect max_columns and avoid empty columns', (
+    t,
+  ) async {
+    await mount(t, panel(), columnDashboard('sections', limit: 2));
+    await checkColumns(t, 1440, 2);
+    await mount(
+      t,
+      panel(),
+      columnDashboard('sections', count: 1),
+      size: const Size(1000, 800),
+    );
+    expect(t.getCenter(find.byType(EntityCard)).dx, 500);
+  });
+
+  testWidgets('masonry uses its own breakpoints up to four columns', (t) async {
+    await mount(t, panel(), columnDashboard('masonry'));
+    await checkColumns(t, 599, 1);
+    await checkColumns(t, 600, 2);
+    await checkColumns(t, 899, 2);
+    await checkColumns(t, 900, 3);
+    await checkColumns(t, 1199, 3);
+    await checkColumns(t, 1200, 4);
+    await checkColumns(t, 1500, 4);
+    await checkColumns(t, 393, 1);
+  });
+
   for (final type in ['masonry', 'sidebar', 'sections', 'panel']) {
     testWidgets('$type builds long nested stacks lazily and scrolls', (
       t,
