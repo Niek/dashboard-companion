@@ -6,6 +6,7 @@ import '../core/timing.dart';
 import '../lovelace/action_runner.dart';
 import '../lovelace/auto_dashboard.dart';
 import '../lovelace/card_normalizer.dart';
+import 'dashboard_density.dart';
 import 'entity_card.dart';
 import 'icons/mdi.dart';
 import 'lovelace_view.dart';
@@ -274,7 +275,10 @@ class _HomePageState extends State<HomePage> {
     final colors = theme.colorScheme;
     final dashboard = widget.dashboard;
     final native = dashboard.nativeHome;
-    final width = MediaQuery.sizeOf(context).width;
+    final width =
+        MediaQuery.sizeOf(context).width -
+        MediaQuery.paddingOf(context).horizontal;
+    final density = DashboardDensity.of(context);
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final columns = ((width - 10) / (156 * textScale.clamp(1.0, 1.6)))
         .floor()
@@ -289,6 +293,12 @@ class _HomePageState extends State<HomePage> {
         view?['subview'] == true ||
         selected != null && index < 0;
     final tabs = views.indexed.where((pair) => tab(pair.$2)).toList();
+    // Only hide labels when each tab can be identified by its icon.
+    final icons = {for (final (_, item) in tabs) _tabIcon(item)};
+    final iconsOnly =
+        tabs.length * 110 > width &&
+        !icons.contains(null) &&
+        icons.length == tabs.length;
     final status = client.closed
         ? 'Offline · read-only'
         : refreshing
@@ -426,33 +436,18 @@ class _HomePageState extends State<HomePage> {
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
-                    spacing: 4,
                     children: [
                       for (final (i, item) in tabs)
-                        ChoiceChip(
-                          selected: i == index,
-                          showCheckmark: false,
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
-                          labelPadding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                          ),
-                          avatar: item['icon'] is String
-                              ? Icon(
-                                  mdi[label(item['icon'])
-                                          .replaceFirst('mdi:', '')] ??
-                                      Icons.dashboard_outlined,
-                                  size: 18,
-                                )
+                        _ViewTab(
+                          item: item,
+                          iconWidth: iconsOnly
+                              ? (width / tabs.length).clamp(48.0, 110.0)
                               : null,
-                          label: Text(
-                            label(
-                              item['title'],
-                              label(item['path'], 'View ${i + 1}'),
-                            ),
-                          ),
-                          onSelected: client.closed
+                          index: i,
+                          selected: i == index,
+                          onTap: client.closed
                               ? null
-                              : (_) => _go(dashboard.path, keyFor(i)),
+                              : () => _go(dashboard.path, keyFor(i)),
                         ),
                     ],
                   ),
@@ -556,10 +551,10 @@ class _HomePageState extends State<HomePage> {
                                     SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: rows ? 1 : columns,
                                       mainAxisExtent:
-                                          (rows ? 48 : 52) *
+                                          (rows ? 48 : density.tileHeight) *
                                           textScale.clamp(1.0, double.infinity),
-                                      crossAxisSpacing: 6,
-                                      mainAxisSpacing: 4,
+                                      crossAxisSpacing: density.columnGap,
+                                      mainAxisSpacing: density.rowGap,
                                     ),
                                 itemCount: group.ids.length,
                                 itemBuilder: (_, index) => EntityCard(
@@ -581,6 +576,78 @@ class _HomePageState extends State<HomePage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+IconData? _tabIcon(Json item) =>
+    mdi[label(item['icon']).replaceFirst('mdi:', '')];
+
+class _ViewTab extends StatelessWidget {
+  const _ViewTab({
+    required this.item,
+    required this.iconWidth,
+    required this.index,
+    required this.selected,
+    required this.onTap,
+  });
+  final Json item;
+  final double? iconWidth;
+  final int index;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final color = selected ? colors.primary : colors.onSurfaceVariant;
+    final compact = DashboardDensity.of(context) == DashboardDensity.compact;
+    final title = label(
+      item['title'],
+      label(item['path'], 'View ${index + 1}'),
+    );
+    final icon = _tabIcon(item);
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: iconWidth,
+          constraints: BoxConstraints(minHeight: compact ? 40 : 48),
+          padding: EdgeInsets.symmetric(
+            horizontal: iconWidth != null
+                ? 0
+                : compact
+                ? 8
+                : 12,
+          ),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                width: 2,
+                color: selected ? color : Colors.transparent,
+              ),
+            ),
+          ),
+          child: iconWidth != null
+              ? Tooltip(
+                  message: title,
+                  child: Icon(icon, size: 24, color: color),
+                )
+              : Row(
+                  spacing: 6,
+                  children: [
+                    if (icon != null) Icon(icon, size: 20, color: color),
+                    Text(
+                      title,
+                      style: theme.textTheme.labelLarge?.copyWith(color: color),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

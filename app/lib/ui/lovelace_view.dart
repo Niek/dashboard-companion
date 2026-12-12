@@ -8,10 +8,10 @@ import '../lovelace/action_runner.dart';
 import '../lovelace/card_normalizer.dart';
 import '../lovelace/visibility.dart';
 import '../state/registry_store.dart';
+import 'dashboard_density.dart';
 import 'entity_card.dart';
 import 'markdown_card.dart';
 
-const _gap = 6.0;
 const _inset = 8.0;
 
 // Keep each group of three player buttons together on narrow screens.
@@ -52,6 +52,9 @@ class _LovelaceViewState extends State<LovelaceView> {
   NormalizedCard? header;
   late VisibilityRules rules;
   Json get view => widget.view;
+  DashboardDensity get _density => DashboardDensity.of(context);
+  double get _gap => _density.columnGap;
+  bool get _compact => _density == DashboardDensity.compact;
 
   @override
   void initState() {
@@ -151,7 +154,9 @@ class _LovelaceViewState extends State<LovelaceView> {
     final theme = Theme.of(context);
     if (widget.cached) {
       return Container(
-        height: card.original == 'heading' ? 22 : 52,
+        height: card.original == 'heading'
+            ? (_compact ? 22 : 40)
+            : _density.tileHeight,
         decoration: BoxDecoration(
           color: theme.colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(14),
@@ -173,6 +178,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     }
     if (card.kind == 'markdown') {
       return MarkdownCard(
+        header: card == header,
         client: widget.actions.client,
         content: card.source['content'] as String,
         title: label(card.source['title']),
@@ -285,7 +291,7 @@ class _LovelaceViewState extends State<LovelaceView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (int i = 0; i < count; i++) ...[
-              if (i > 0) const SizedBox(width: _gap),
+              if (i > 0) SizedBox(width: _gap),
               Expanded(
                 child: i < cells.length && index < cells[i].length
                     ? ConstrainedBox(
@@ -339,8 +345,10 @@ class _LovelaceViewState extends State<LovelaceView> {
 
   Widget _list(List<_Item> items) => SliverList.builder(
     itemCount: items.length,
-    itemBuilder: (_, i) =>
-        Padding(padding: const EdgeInsets.only(bottom: 4), child: items[i]()),
+    itemBuilder: (_, i) => Padding(
+      padding: EdgeInsets.only(bottom: _density.rowGap),
+      child: items[i](),
+    ),
   );
 
   Iterable<Widget> _header(double viewport) sync* {
@@ -430,7 +438,10 @@ class _LovelaceViewState extends State<LovelaceView> {
 
     Widget badgeSliver() => SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: _inset, vertical: 2),
+        padding: EdgeInsets.symmetric(
+          horizontal: _inset,
+          vertical: _compact ? 2 : 6,
+        ),
         child: badgeBar(),
       ),
     );
@@ -477,13 +488,13 @@ class _LovelaceViewState extends State<LovelaceView> {
     final limit = view['max_columns'];
     final maxColumns = limit is int && limit > 0 ? limit : 4;
     if (type == 'sections') {
-      // Match HA's fit calculation (one gap on each edge and between
-      // sections), then render the columns with our compact spacing.
+      // Keep HA's column breakpoints, but let a single section use the
+      // space up to the same width limit as the dashboard header.
       final gap = viewport <= 600 ? 8 : 32;
       final fit = (viewport - gap) ~/ (320 + gap);
       final count = max(1, min(fit, min(maxColumns, sections.length)));
       final gaps = _gap * (count - 1);
-      final bodyWidth = min(width, 500.0 * count + gaps);
+      final bodyWidth = min(width, count == 1 ? 700.0 : 500.0 * count + gaps);
       final columnWidth = (bodyWidth - gaps) / count;
       final columns = List.generate(count, (_) => <_Item>[]);
       for (final (i, group) in sections.indexed) {
@@ -528,7 +539,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     if (n == 1) return _list(items);
     return SliverMasonryGrid.count(
       crossAxisCount: n,
-      mainAxisSpacing: 4,
+      mainAxisSpacing: _density.rowGap,
       crossAxisSpacing: _gap,
       childCount: items.length,
       itemBuilder: (_, i) => items[i](),
@@ -553,6 +564,8 @@ class _LovelaceViewState extends State<LovelaceView> {
       builder: (_, box) => CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (!_compact && (header != null || badges.isNotEmpty))
+            const SliverToBoxAdapter(child: SizedBox(height: 10)),
           ..._header(box.maxWidth),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(_inset, 2, _inset, 8),

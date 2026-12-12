@@ -4,6 +4,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/client/ha_client.dart';
+import 'dashboard_density.dart';
 
 /// Extract visible text first, so Markdown headings also work inside HTML
 /// wrappers. No tag attributes, resources or scripts reach the renderer.
@@ -58,8 +59,10 @@ class MarkdownCard extends StatefulWidget {
     required this.content,
     required this.title,
     required this.client,
+    this.header = false,
   });
   final String content, title;
+  final bool header;
   final HaClient client;
 
   @override
@@ -168,7 +171,15 @@ class _MarkdownCardState extends State<MarkdownCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context).textTheme;
+    final compact = DashboardDensity.of(context) == DashboardDensity.compact;
+    final text = Theme.of(context).textTheme;
+    final theme = widget.header && !compact
+        ? text.copyWith(
+            titleLarge: text.headlineSmall,
+            titleMedium: text.titleLarge,
+            bodyMedium: text.bodyLarge,
+          )
+        : text;
     final children = <Widget>[
       if (widget.title.isNotEmpty)
         Text(_visibleText(widget.title), style: theme.titleMedium),
@@ -182,7 +193,7 @@ class _MarkdownCardState extends State<MarkdownCard> {
         // Give each paragraph the full width for inherited header alignment.
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
-        spacing: 3,
+        spacing: compact ? 3 : 8,
         children: children,
       ),
     );

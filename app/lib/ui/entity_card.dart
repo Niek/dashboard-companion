@@ -9,6 +9,7 @@ import '../lovelace/visibility.dart';
 
 import '../lovelace/card_normalizer.dart';
 import 'cover_tile.dart';
+import 'dashboard_density.dart';
 import 'dashboard_image.dart';
 import 'icons/mdi.dart';
 import 'media_player.dart';
@@ -283,6 +284,8 @@ class _EntityCardState extends State<EntityCard> {
         ? Color(configured)
         : colors.onSurfaceVariant;
     final color = accent ?? p?.color(colors) ?? colors.primary;
+    final density = DashboardDensity.of(context);
+    final compact = density == DashboardDensity.compact;
     final row = type == 'entities';
     final heading = type == 'heading';
     final badge = type == 'badge';
@@ -296,21 +299,47 @@ class _EntityCardState extends State<EntityCard> {
       p?.name ??
           label(opts['name'], label(opts['label'], label(opts['title']))),
     );
+    final featureSpecs = type == 'tile' && showControls
+        ? objects(opts['features'])
+        : const <Json>[];
+    final singleControl = featureSpecs.length == 1 && opts['vertical'] != true
+        ? featureSpecs.single['type']
+        : null;
+    final canInline =
+        singleControl == 'toggle' ||
+        singleControl == 'light-brightness' &&
+            opts['features_position'] != 'bottom';
+    // Reserve room for the larger icon and label before switching sizes.
+    final narrow =
+        (widget.tileWidth ?? double.infinity) <
+        (canInline && !compact ? 240 : 200);
+    final iconExtent = !compact && !narrow && type == 'tile' ? 56.0 : 48.0;
+    final narrowControl = narrow && canInline;
     final name = Text(
       title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style:
           (heading ? theme.textTheme.titleMedium : theme.textTheme.titleSmall)
-              ?.copyWith(fontWeight: FontWeight.w600),
+              ?.copyWith(
+                fontSize: switch (type) {
+                  'heading' when !compact => 18,
+                  'tile' when !compact && !narrow => 16,
+                  'tile' when narrowControl => 13,
+                  _ => null,
+                },
+                letterSpacing: narrowControl ? -0.2 : null,
+                fontWeight: FontWeight.w600,
+              ),
     );
     final value = Text(
-      p?.value ?? '',
+      (type == 'tile' ? p?.tileValue : p?.value) ?? '',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: type == 'entity'
           ? theme.textTheme.titleLarge
           : theme.textTheme.bodyMedium?.copyWith(
+              fontSize: !compact && type == 'tile' ? 13 : null,
               color: colors.onSurfaceVariant,
             ),
     );
@@ -318,7 +347,13 @@ class _EntityCardState extends State<EntityCard> {
         p?.icon ??
         mdi[label(opts['icon']).replaceFirst('mdi:', '')] ??
         Icons.dashboard_outlined;
-    final icon = Icon(glyph, color: color, size: badge ? 16 : 20);
+    final iconSize = switch (type) {
+      'badge' => compact ? 16.0 : 18.0,
+      'heading' when !compact => 22.0,
+      'tile' when !compact && !narrow => 24.0,
+      _ => 20.0,
+    };
+    final icon = Icon(glyph, color: color, size: iconSize);
     // Keep the configured glyph colour even when it nearly matches the card.
     late final needsBacking =
         accent != null &&
@@ -339,7 +374,9 @@ class _EntityCardState extends State<EntityCard> {
     if (heading) {
       return _target(
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 5, 4, 1),
+          padding: compact
+              ? const EdgeInsets.fromLTRB(4, 5, 4, 1)
+              : const EdgeInsets.fromLTRB(4, 16, 4, 0),
           child: Row(
             children: [
               if (opts['icon'] != null) ...[
@@ -455,8 +492,8 @@ class _EntityCardState extends State<EntityCard> {
       content = _target(
         Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: badge ? 5 : 10,
+            horizontal: compact ? 8 : 10,
+            vertical: compact ? (badge ? 5 : 10) : (badge ? 8 : 14),
           ),
           child: vertical
               ? Column(
@@ -472,7 +509,9 @@ class _EntityCardState extends State<EntityCard> {
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (showIcon) ...[plainIcon, const SizedBox(width: 6)],
+                    if (showIcon) plainIcon,
+                    if (showIcon && (showName || showValue))
+                      const SizedBox(width: 6),
                     Flexible(child: info),
                   ],
                 ),
@@ -483,15 +522,23 @@ class _EntityCardState extends State<EntityCard> {
       final iconTarget = Tooltip(
         message: iconToggles ? 'Toggle $title' : title,
         child: _target(
-          SizedBox(width: 48, height: 48, child: Center(child: symbol)),
+          SizedBox(
+            width: iconExtent,
+            height: 48,
+            child: Center(child: symbol),
+          ),
           icon: true,
         ),
       );
       final body = _target(
         Container(
-          constraints: BoxConstraints(minHeight: row || vertical ? 48 : 52),
+          constraints: BoxConstraints(
+            minHeight: row || vertical ? 48 : density.tileHeight,
+          ),
           alignment: vertical ? Alignment.center : Alignment.centerLeft,
-          padding: const EdgeInsets.only(right: 6, left: 2),
+          padding: narrow
+              ? const EdgeInsets.only(right: 2)
+              : const EdgeInsets.only(right: 6, left: 2),
           child: row
               ? Row(
                   children: [
@@ -503,8 +550,8 @@ class _EntityCardState extends State<EntityCard> {
         ),
       );
       final features = [
-        if (type == 'tile' && showControls && p != null)
-          for (final (i, f) in objects(opts['features']).indexed)
+        if (p != null)
+          for (final (i, f) in featureSpecs.indexed)
             TileFeature(
               key: ValueKey((card.id, i, f['type'], runner)),
               type: label(f['type']),
@@ -516,25 +563,32 @@ class _EntityCardState extends State<EntityCard> {
               send: _send,
             ),
       ];
-      // Use the same breakpoint for switches and dimmers in adjacent tiles.
+      // Keep adjacent switches and dimmers on the same row at every width.
       late final controlWidth =
           (widget.tileWidth ?? 0) -
-          (showIcon ? 48 : 0) -
-          6 * MediaQuery.textScalerOf(context).scale(14);
+          (showIcon ? iconExtent : 0) -
+          (narrow ? 4.5 : 6) * MediaQuery.textScalerOf(context).scale(14);
       Widget? inlineFeature;
-      if (!vertical && features.length == 1 && controlWidth >= 68) {
+      if (canInline && features.isNotEmpty && controlWidth >= 56) {
         final feature = features.single;
         if (feature.type == 'toggle') {
           inlineFeature = Padding(
-            padding: const EdgeInsetsDirectional.only(end: 8),
+            padding: EdgeInsetsDirectional.only(
+              end: narrow
+                  ? 4
+                  : compact
+                  ? 8
+                  : 12,
+            ),
             child: feature,
           );
-        } else if (feature.type == 'light-brightness' &&
-            opts['features_position'] != 'bottom') {
-          // Leave room for the name and keep at least 64 dp of slider travel.
+        } else {
+          // Use a shorter track in phone grids, retaining the 48 dp hit area.
           inlineFeature = ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: (controlWidth - 8).clamp(88.0, 220.0),
+              maxWidth: narrow
+                  ? (controlWidth - 10).clamp(64.0, 88.0)
+                  : (controlWidth - (compact ? 8 : 24)).clamp(88.0, 220.0),
               maxHeight: 48,
             ),
             child: SliderTheme(
@@ -574,7 +628,7 @@ class _EntityCardState extends State<EntityCard> {
       }
     }
     return Material(
-      color: colors.surfaceContainerLow,
+      color: compact ? colors.surfaceContainerLow : colors.surfaceContainer,
       clipBehavior: Clip.antiAlias,
       borderRadius: BorderRadius.circular(
         row

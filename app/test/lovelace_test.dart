@@ -181,10 +181,10 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       expect(find.text('Overview'), findsOneWidget);
-      await t.tap(find.widgetWithText(ChoiceChip, 'Sensors'));
+      await t.tap(find.text('Sensors'));
       await t.pumpAndSettle();
       expect(find.text('Room sensors'), findsOneWidget);
-      await t.tap(find.widgetWithText(ChoiceChip, 'Overview'));
+      await t.tap(find.text('Overview'));
       await t.pumpAndSettle();
       await t.tap(find.text('Kitchen'));
       await t.pumpAndSettle();
@@ -310,6 +310,65 @@ void main() {
     },
   );
 
+  testWidgets('crowded tabs need distinct icons before hiding labels', (
+    t,
+  ) async {
+    final client = panel();
+    addTearDown(client.close);
+    Json config(String lastIcon) => {
+      'views': [
+        for (final icon in ['home', 'lamp', 'bed', lastIcon].indexed)
+          {
+            'title': 'Tab ${icon.$1}',
+            'icon': 'mdi:${icon.$2}',
+            'cards': [
+              {'type': 'heading', 'heading': 'Page ${icon.$1}'},
+            ],
+          },
+      ],
+    };
+    const phone = Size(393, 817);
+    await mount(t, client, config('fan'), size: phone);
+    expect(find.text('Tab 3'), findsNothing);
+    await t.tap(find.byTooltip('Tab 3'));
+    await t.pumpAndSettle();
+    expect(find.text('Page 3'), findsOneWidget);
+    await mount(t, client, config('home'), size: phone);
+    expect(find.text('Tab 3'), findsOneWidget);
+    await mount(t, client, config('unknown-icon'), size: phone);
+    expect(find.text('Tab 3'), findsOneWidget);
+  });
+
+  testWidgets('light tiles use live brightness only when on', (t) async {
+    final client = panel();
+    addTearDown(client.close);
+    await mount(t, client, fixture());
+    final tile = find.widgetWithText(EntityCard, 'Ceiling');
+    Finder level(String text) =>
+        find.descendant(of: tile, matching: find.text(text));
+    expect(level('67%'), findsOneWidget);
+    for (final (state, brightness, expected) in [
+      ('on', 255, '100%'),
+      ('on', 1, '1%'),
+      ('off', 140, 'Off'),
+      ('on', 300, 'On'),
+      ('unavailable', 125, 'Unavailable'),
+    ]) {
+      client.store.apply({
+        'c': {
+          'light.ceiling': {
+            '+': {
+              's': state,
+              'a': {'brightness': brightness},
+            },
+          },
+        },
+      });
+      await t.pump();
+      expect(level(expected), findsOneWidget);
+    }
+  });
+
   testWidgets('a single switch follows the tile width in a horizontal stack', (
     t,
   ) async {
@@ -347,6 +406,14 @@ void main() {
     await t.tap(toggle);
     await t.pumpAndSettle();
     expect(client.calls, 1);
+
+    t.view.physicalSize = const Size(393, 817);
+    await t.pumpAndSettle();
+    expect(t.getSize(tile).height, 64);
+    expect(t.getCenter(toggle).dy, t.getCenter(tile).dy);
+    t.view.physicalSize = const Size(480, 480);
+    await t.pumpAndSettle();
+    expect(t.getSize(tile).height, 52);
 
     t.view.physicalSize = const Size(320, 800);
     await t.pumpAndSettle();
@@ -424,6 +491,20 @@ void main() {
       await t.pumpAndSettle();
       expect(client.levels.last, 255);
 
+      for (final width in [360.0, 393.0, 430.0]) {
+        t.view.physicalSize = Size(width, 852);
+        await t.pumpAndSettle();
+        expect(t.getSize(tile).height, 64);
+        expect(t.getCenter(slider).dy, t.getCenter(find.byType(Switch)).dy);
+        expect(t.getSize(slider).height, 48);
+        expect(t.getSize(slider).width, greaterThanOrEqualTo(64));
+      }
+      t.view.physicalSize = const Size(393, 852);
+      await t.pumpAndSettle();
+      await t.drag(slider, const Offset(-45, 0));
+      await t.pumpAndSettle();
+      expect(client.levels.last, 1);
+
       t.view.physicalSize = const Size(320, 480);
       await t.pumpAndSettle();
       expect(t.getCenter(slider).dx, t.getCenter(tile).dx);
@@ -481,7 +562,7 @@ void main() {
     await checkColumns(t, 320, 1);
     await checkColumns(t, 668, 1);
     final first = find.byType(EntityCard).first;
-    expect(t.getSize(first).width, 500);
+    expect(t.getSize(first).width, 652);
     expect(t.getCenter(first).dx, 334);
     await checkColumns(t, 735, 1);
     await checkColumns(t, 736, 2);
@@ -504,6 +585,7 @@ void main() {
       columnDashboard('sections', count: 1),
       size: const Size(1000, 800),
     );
+    expect(t.getSize(find.byType(EntityCard)).width, 700);
     expect(t.getCenter(find.byType(EntityCard)).dx, 500);
   });
 
@@ -668,7 +750,7 @@ void main() {
         .pixels;
     final position = offset();
     expect(position, greaterThan(0));
-    await t.tap(find.widgetWithText(ChoiceChip, 'Sensors'));
+    await t.tap(find.text('Sensors'));
     await t.pumpAndSettle();
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
@@ -690,7 +772,7 @@ void main() {
     await mount(t, panel(), config, size: const Size(393, 817));
     Rect tile(String name) => t.getRect(find.widgetWithText(EntityCard, name));
     expect(tile('Wall').top, tile('Reading lamp').top);
-    expect(tile('Wall').height, inInclusiveRange(48, 54));
+    expect(tile('Wall').height, 64);
     expect(tile('Full').width, greaterThan(2 * tile('Wall').width));
     expect(tile('Ceiling').width, tile('Full').width);
   });

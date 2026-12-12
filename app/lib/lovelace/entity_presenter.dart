@@ -38,6 +38,19 @@ class EntityPresenter {
     ].whereType<String>().firstWhere((s) => s.isNotEmpty);
   }
 
+  String get tileValue {
+    final level = attrs['brightness'];
+    if (domain == 'light' &&
+        state == 'on' &&
+        options['state_content'] == null &&
+        level is num &&
+        level > 0 &&
+        level <= 255) {
+      return '${(level * 100 / 255).round().clamp(1, 100)}%';
+    }
+    return value;
+  }
+
   String get value {
     if (state == 'unavailable' || state == 'unknown') return pretty(state);
     final precision = registry.entities[id]?['dp'];
