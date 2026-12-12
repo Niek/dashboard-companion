@@ -23,10 +23,14 @@ class RegistryStore {
     }
     areas = _index(metadata['config/area_registry/list'], 'area_id');
     devices = _index(metadata['config/device_registry/list'], 'id');
+    hasAreaData =
+        metadata['config/area_registry/list'] is List &&
+        metadata['config/device_registry/list'] is List;
     floors = _index(metadata['config/floor_registry/list'], 'floor_id');
   }
 
   bool available = false;
+  late final bool hasAreaData;
   Map<String, Json> entities = {};
   Json categories = {};
   late final Map<String, Json> areas, devices, floors;

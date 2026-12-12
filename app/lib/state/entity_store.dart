@@ -1,5 +1,7 @@
 import '../core/models/entity.dart';
 
+typedef EntityChange = void Function(String id, Entity? before, Entity? after);
+
 /// Full permitted feed. Consumers can listen to just the rows they display.
 class EntityStore {
   final _entities = <String, Entity>{};
@@ -17,7 +19,18 @@ class EntityStore {
     };
   }
 
-  void _notify(String id) {
+  final _changes = <EntityChange>{};
+  void Function() watchChanges(EntityChange listener) {
+    _changes.add(listener);
+    return () => _changes.remove(listener);
+  }
+
+  void _notify(String id, Entity? before) {
+    if (_changes.isNotEmpty) {
+      for (final listener in _changes.toList()) {
+        listener(id, before, _entities[id]);
+      }
+    }
     onUpdate?.call(id);
     final entries = _listeners[id];
     if (entries != null) {
@@ -32,12 +45,12 @@ class EntityStore {
 
   /// Commit a fully authenticated replacement feed before invoking any watcher.
   void replaceWith(EntityStore fresh) {
-    final changed = {..._entities.keys, ...fresh.ids};
+    final previous = {..._entities};
     _entities
       ..clear()
       ..addAll(fresh._entities);
-    for (final id in changed) {
-      _notify(id);
+    for (final id in {...previous.keys, ...fresh.ids}) {
+      _notify(id, previous[id]);
     }
     onMembership?.call();
   }
@@ -65,13 +78,19 @@ class EntityStore {
         snapshot ||
         removed.isNotEmpty ||
         next.keys.any((id) => !_entities.containsKey(id));
+    final previous = _changes.isEmpty
+        ? null
+        : {
+            for (final id in removed) id: _entities[id],
+            for (final id in next.keys) id: _entities[id],
+          };
     _entities.addAll(next);
     for (final id in removed) {
       _entities.remove(id);
     }
-    if (onUpdate != null || _listeners.isNotEmpty) {
+    if (previous != null || onUpdate != null || _listeners.isNotEmpty) {
       for (final id in {...removed, ...next.keys}) {
-        _notify(id);
+        _notify(id, previous?[id]);
       }
     }
     if (membership) onMembership?.call();

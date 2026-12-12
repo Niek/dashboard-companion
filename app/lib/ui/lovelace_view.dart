@@ -7,6 +7,7 @@ import '../core/models/entity.dart';
 import '../lovelace/action_runner.dart';
 import '../lovelace/card_normalizer.dart';
 import '../lovelace/visibility.dart';
+import '../state/registry_store.dart';
 import 'entity_card.dart';
 import 'markdown_card.dart';
 
@@ -34,6 +35,8 @@ class LovelaceView extends StatefulWidget {
 
 class _LovelaceViewState extends State<LovelaceView> {
   final stops = <VoidCallback>[];
+  final generators = <NormalizedCard>[];
+  RegistryStore? registry;
   late List<NormalizedCard> main;
   late List<List<NormalizedCard>> sections;
   late List<CardSpec> badges;
@@ -58,12 +61,38 @@ class _LovelaceViewState extends State<LovelaceView> {
       stop();
     }
     stops.clear();
+    generators.clear();
     final normalizer = CardNormalizer();
     final normalized = normalizer.normalizeView(view, 'view');
     main = normalized.main;
     sections = normalized.sections;
     header = normalized.header;
     badges = normalized.badges;
+    final client = widget.actions.client;
+    for (final node in normalizer.entries) {
+      final auto = node.auto;
+      if (auto == null) continue;
+      generators.add(node);
+      stops.add(node.invalidate);
+      final template = auto.template;
+      if (template != null && !client.closed && !widget.cached) {
+        stops.add(
+          client.watchTemplateResult(template, (result) {
+            if (!mounted) return;
+            auto.updateTemplate(result);
+            setState(node.invalidate);
+          }, config: node.source),
+        );
+      }
+      stops.add(
+        client.store.watchChanges((id, before, after) {
+          if (!node.needsGeneration &&
+              auto.affected(id, before, after, client.registry)) {
+            setState(node.invalidate);
+          }
+        }),
+      );
+    }
     // Only structural conditions trigger a layout pass. Entity values have
     // individual listeners owned by the lazily mounted tiles and badges.
     final ids = {
@@ -88,6 +117,7 @@ class _LovelaceViewState extends State<LovelaceView> {
   }
 
   Widget _entity(CardSpec spec) => EntityCard(
+    key: ValueKey(spec.id),
     spec: spec,
     actions: widget.actions,
     revision: widget.revision,
@@ -104,7 +134,7 @@ class _LovelaceViewState extends State<LovelaceView> {
         ),
       );
     }
-    if (card.kind == 'placeholder') {
+    if (card.kind == 'placeholder' || card.auto != null) {
       return Card(
         elevation: 0,
         child: Padding(
@@ -127,11 +157,47 @@ class _LovelaceViewState extends State<LovelaceView> {
     return _entity(card.spec);
   }
 
+  NormalizedCard? _generate(NormalizedCard node) {
+    final client = widget.actions.client;
+    final auto = node.auto!;
+    if (!auto.available(client.registry) || !auto.ready) return node;
+    final child = auto.resolve(client.store, client.registry);
+    if (child == null) return null;
+    if (child == node.source['else']) return node.children.single;
+    // Keep generated children out of the source inventory. Invalidate old
+    // specs immediately, including any that outlive the row in a detail sheet.
+    late final NormalizedCard result;
+    result = CardNormalizer().normalize(
+      child,
+      '${node.path}.card',
+      guards: [
+        ...node.spec.options['visibility'],
+        () => node.generated == result && registry == client.registry,
+      ],
+      readOnly: node.spec.inheritedReadOnly,
+      depth: node.depth + 1,
+    );
+    return result;
+  }
+
+  bool _visible(NormalizedCard node) {
+    if (!node.spec.visible(rules)) return false;
+    if (node.auto == null) return true;
+    if (node.needsGeneration) {
+      node.generated = _generate(node);
+      node.needsGeneration = false;
+    }
+    return node.generated != null;
+  }
+
   // Flatten vertical content, even inside grids, before handing the item
   // factories to a sliver. No offscreen child owns a state subscription.
   List<_Item> _expand(NormalizedCard node, double width) {
-    if (!node.spec.visible(rules)) return [];
+    if (!_visible(node)) return [];
     switch (node.kind) {
+      case 'custom:auto-entities':
+        final child = node.generated!;
+        return child == node ? [() => _leaf(node)] : _expand(child, width);
       case 'vertical-stack' || 'conditional':
         return [for (final child in node.children) ..._expand(child, width)];
       case 'horizontal-stack' || 'grid':
@@ -142,9 +208,7 @@ class _LovelaceViewState extends State<LovelaceView> {
           requested is int && requested > 0 ? requested : 1,
           max(1, width ~/ 104),
         );
-        final children = node.children
-            .where((n) => n.spec.visible(rules))
-            .toList();
+        final children = node.children.where(_visible).toList();
         return [
           for (var i = 0; i < children.length; i += count)
             ..._row(
@@ -213,7 +277,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     }
 
     for (final card in cards) {
-      if (!card.spec.visible(rules)) continue;
+      if (!_visible(card)) continue;
       final options = card.source['grid_options'];
       final cols = options is Json ? options['columns'] : null;
       final simpleTile =
@@ -327,6 +391,12 @@ class _LovelaceViewState extends State<LovelaceView> {
   @override
   Widget build(BuildContext context) {
     final client = widget.actions.client;
+    if (registry != client.registry) {
+      for (final node in generators) {
+        node.invalidate();
+      }
+      registry = client.registry;
+    }
     rules = VisibilityRules(
       client.store,
       client.userId,

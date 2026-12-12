@@ -1,5 +1,6 @@
 import '../core/models/entity.dart';
 import 'action_runner.dart';
+import 'auto_entities.dart';
 
 enum Support { supported, adapted, simplified, unsupported }
 
@@ -30,8 +31,9 @@ class NormalizedCard {
     this.spec,
     this.kind,
     this.support,
-    this.omissions,
-  );
+    this.omissions, {
+    this.auto,
+  });
   final int depth;
   final String path, kind;
   final Json source;
@@ -40,6 +42,14 @@ class NormalizedCard {
   final List<String> omissions;
   final List<NormalizedCard> children = [];
   final List<CardSpec> rows = [];
+  final AutoEntities? auto;
+  NormalizedCard? generated;
+  bool needsGeneration = true;
+  void invalidate() {
+    generated = null;
+    needsGeneration = true;
+  }
+
   String get original => label(source['type'], 'unknown');
 }
 
@@ -95,7 +105,12 @@ class CardNormalizer {
     final original = label(source['type'], 'unknown');
     final id = label(source['entity']);
     final rules = conditions(source, guards);
-    final known = _known.contains(original);
+    final auto =
+        original == 'custom:auto-entities' &&
+            !(readOnly && dynamicValue(source['filter']))
+        ? AutoEntities.parse(source)
+        : null;
+    final known = _known.contains(original) || auto != null;
     final locked = readOnly || !known || source['read_only'] == true;
     final issues = <String>[];
     var kind = original;
@@ -201,10 +216,11 @@ class CardNormalizer {
           ? Support.unsupported
           : issues.isNotEmpty
           ? Support.simplified
-          : kind == 'shortcut'
+          : kind == 'shortcut' || auto != null
           ? Support.adapted
           : Support.supported,
       issues,
+      auto: auto,
     );
     entries.add(result);
     result.rows.addAll(rows);
@@ -226,13 +242,16 @@ class CardNormalizer {
     for (final field in ['card', 'else', 'header', 'footer']) {
       final child = source[field];
       if (child is! Json || !child.containsKey('type')) continue;
-      final render = kind == 'conditional' && field == 'card';
-      final node = normalize(
-        child,
+      final template = auto != null && field == 'card';
+      final fallback = auto != null && field == 'else';
+      final render = kind == 'conditional' && field == 'card' || fallback;
+      late final NormalizedCard node;
+      node = normalize(
+        template ? {...child, auto.parameter: const []} : child,
         '$path.$field',
-        guards: nested,
+        guards: fallback ? [...nested, () => result.generated == node] : nested,
         depth: depth + 1,
-        readOnly: locked || !render,
+        readOnly: locked || !render && !template,
       );
       if (render) result.children.add(node);
     }

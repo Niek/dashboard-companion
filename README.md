@@ -36,6 +36,28 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.
 - **Recover a missing or unsupported dashboard.** Choose **Open native Home** to save Home as your new default. Home may show more devices than a custom dashboard. Your Home Assistant account determines what you can access.
 
+### Can I use `custom:auto-entities`?
+
+Yes, for entity lists and grids or stacks of native cards (`card_param: cards`). For example, this list shows only lights that are on and disappears when you turn the last one off.
+
+```yaml
+type: custom:auto-entities
+card:
+  type: entities
+  title: Lights on
+filter:
+  include:
+    - domain: light
+      state: "on"
+sort:
+  method: name
+show_empty: false
+```
+
+You can include or exclude entities by domain, entity ID, name, state, attributes or area. The app supports `*` wildcards, numeric comparisons, `and`, `or`, `not`, sorting, limits, `unique` and an `else` card. Unsupported filters, including regular expressions and labels, show **Unavailable** to avoid displaying unintended entities.
+
+Home Assistant renders `filter.template` on the server. It can return entity IDs or a list of supported rows or cards. Template results are read-only. Picture cards with a `more-info` target show that entity’s status without loading the image.
+
 ### What happens if the connection drops?
 
 The last view stays visible and read-only while the app reconnects. If you restart the app, it may show a saved layout without device values until live data arrives. If the app couldn't confirm an action, check the live state before trying again.

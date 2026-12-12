@@ -309,7 +309,14 @@ class HaClient {
   void Function() watchTemplate(
     String template,
     void Function(String?) update,
-  ) {
+  ) => watchTemplateResult(template, (value) => update(value?.toString()));
+
+  /// Preserve structured render_template results for cards that expect lists.
+  void Function() watchTemplateResult(
+    String template,
+    void Function(Object?) update, {
+    Json? config,
+  }) {
     int? subscription;
     var stopped = false;
 
@@ -323,15 +330,23 @@ class HaClient {
       try {
         await _send(
           'render_template',
-          args: {'template': template, 'report_errors': true},
+          args: {
+            'template': template,
+            'report_errors': true,
+            if (config != null)
+              'variables': {
+                'config': config,
+                'user': metadata['auth/current_user']?['name'],
+              },
+          },
           onId: (id) => subscription = id,
           event: (event) {
             if (stopped || closed) return;
             final result = event['result'];
-            if (event.containsKey('result')) {
-              update(result?.toString() ?? '');
-            } else if (event.containsKey('error')) {
+            if (event.containsKey('error')) {
               update(null);
+            } else if (event.containsKey('result')) {
+              update(result ?? (config == null ? '' : null));
             }
           },
         );

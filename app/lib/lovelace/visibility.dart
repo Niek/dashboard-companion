@@ -23,6 +23,8 @@ class VisibilityRules {
   }
 
   bool? _check(dynamic rule) {
+    // Runtime guards can retire a generated row while its detail sheet is open.
+    if (rule is bool Function()) return rule();
     if (rule is! Json) return null;
     switch (rule['condition'] ??
         (rule.containsKey('entity') ? 'state' : null)) {
