@@ -42,6 +42,8 @@ CI and local builds without an upload key use a debug signing key. In-place upgr
 
 ### Build a Google Play bundle
 
+For publishing to Google Play and TestFlight, follow the [release guide](release.md) from the repository root.
+
 Configure `android/key.properties` with `storeFile` (absolute or relative to `app/android/`), `storePassword`, `keyAlias` and `keyPassword`. Keep the keystore and properties private.
 
 ```sh
