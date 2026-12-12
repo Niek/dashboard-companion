@@ -3,6 +3,7 @@
   "views": [
     {
       "type": "sections", "path": "main", "title": "Overview", "icon": "mdi:home-outline",
+      "header": {"layout": "start"},
       "badges": ["sensor.temp", {"type": "entity", "entity": "sensor.power"}],
       "sections": [
         {

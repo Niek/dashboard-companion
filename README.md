@@ -38,6 +38,12 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.
 - **Recover a missing or unsupported dashboard.** Choose **Open native Home** to save Home as your new default. Home may show more devices than a custom dashboard. Your Home Assistant account determines what you can access.
 
+### How do I align a Markdown header?
+
+Set `header.layout` on the Lovelace view. The default is `center`. Use `start` for leading alignment or `responsive` to move badges beside the heading on screens at least 768 logical pixels wide. Markdown cards in the body keep their usual alignment.
+
+Badges wrap below the heading by default. Set `badges_position: top` or `badges_wrap: scroll` under `header` to put them above the heading or in a horizontal scrolling row. Badges alongside a responsive heading always wrap.
+
 ### Which picture and music cards work?
 
 Lovelace supports `picture`, `picture-entity` and `picture-glance` with still images. Glance entities appear as read-only rows. Images must come from the connected Home Assistant server, such as `/local/`, uploaded images, local media or Home Assistant image proxies. External image hosts, redirects and live camera streams are unsupported.

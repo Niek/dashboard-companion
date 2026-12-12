@@ -179,7 +179,8 @@ class _MarkdownCardState extends State<MarkdownCard> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        // Give each paragraph the full width for inherited header alignment.
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         spacing: 3,
         children: children,

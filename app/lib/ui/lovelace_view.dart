@@ -107,6 +107,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     final ids = {
       for (final entry in normalizer.entries)
         ...dependencies(entry.spec.options['visibility']),
+      for (final badge in badges) ...dependencies(badge.options['visibility']),
     };
     for (final id in ids) {
       stops.add(
@@ -324,6 +325,114 @@ class _LovelaceViewState extends State<LovelaceView> {
         Padding(padding: const EdgeInsets.only(bottom: 4), child: items[i]()),
   );
 
+  Iterable<Widget> _header(double viewport) sync* {
+    if (header == null && badges.isEmpty) return;
+    final config = view['header'];
+    final options = config is Json ? config : const <String, dynamic>{};
+    final layout = options['layout'] ?? 'center';
+    final centered = layout == 'center';
+    final top = options['badges_position'] == 'top';
+    final width = viewport - 2 * _inset;
+    final client = widget.actions.client;
+    final visible = badges
+        .where(
+          (badge) =>
+              badge.visible(rules) &&
+              client.store[badge.id] != null &&
+              client.registry.visible(badge.id),
+        )
+        .toList();
+    final responsive =
+        layout == 'responsive' && viewport >= 768 && visible.isNotEmpty;
+    final headingWidth = min(700.0, responsive ? (width - _gap) / 2 : width);
+    final items = header == null ? <_Item>[] : _expand(header!, headingWidth);
+    final sideBySide = responsive && items.isNotEmpty;
+
+    Widget badgeBar() {
+      final children = [
+        for (final badge in visible)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: viewport * .75),
+            child: _entity(badge),
+          ),
+      ];
+      // Wide responsive headers always wrap badges against the trailing edge.
+      if (!sideBySide && options['badges_wrap'] == 'scroll') {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: width),
+            child: Row(
+              mainAxisAlignment: centered
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              spacing: _gap,
+              children: children,
+            ),
+          ),
+        );
+      }
+      return Wrap(
+        alignment: sideBySide
+            ? WrapAlignment.end
+            : centered
+            ? WrapAlignment.center
+            : WrapAlignment.start,
+        spacing: _gap,
+        runSpacing: _gap,
+        children: children,
+      );
+    }
+
+    if (sideBySide) {
+      // Keep multi-row stacks lazy, just like cards in the view body.
+      yield SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: _inset),
+        sliver: items.length > 1
+            ? _columns([
+                items,
+                [badgeBar],
+              ])
+            : _list([
+                () => Row(
+                  crossAxisAlignment: top
+                      ? CrossAxisAlignment.start
+                      : CrossAxisAlignment.end,
+                  spacing: _gap,
+                  children: [
+                    SizedBox(width: headingWidth, child: items.single()),
+                    Expanded(child: badgeBar()),
+                  ],
+                ),
+              ]),
+      );
+      return;
+    }
+
+    Widget badgeSliver() => SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _inset, vertical: 2),
+        child: badgeBar(),
+      ),
+    );
+    if (top && visible.isNotEmpty) yield badgeSliver();
+    if (items.isNotEmpty) {
+      final extra = width - headingWidth;
+      final start = centered ? extra / 2 : 0.0;
+      yield SliverPadding(
+        padding: EdgeInsetsDirectional.only(
+          start: _inset + start,
+          end: _inset + extra - start,
+        ),
+        sliver: DefaultTextStyle.merge(
+          textAlign: centered ? TextAlign.center : TextAlign.start,
+          child: _list(items),
+        ),
+      );
+    }
+    if (!top && visible.isNotEmpty) yield badgeSliver();
+  }
+
   Widget _columns(List<List<_Item>> columns, {bool sidebar = false}) {
     if (columns.length == 1) return _list(columns.first);
     return SliverCrossAxisGroup(
@@ -422,33 +531,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     return LayoutBuilder(
       builder: (_, box) => CustomScrollView(
         slivers: [
-          if (header != null)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: _inset),
-              sliver: _list(_expand(header!, box.maxWidth - _inset * 2)),
-            ),
-          if (badges.isNotEmpty)
-            SliverToBoxAdapter(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: _inset,
-                  vertical: 2,
-                ),
-                child: Row(
-                  spacing: 6,
-                  children: [
-                    for (final badge in badges)
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: box.maxWidth * .75,
-                        ),
-                        child: _entity(badge),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+          ..._header(box.maxWidth),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(_inset, 2, _inset, 8),
             sliver: _layout(box.maxWidth - _inset * 2),
