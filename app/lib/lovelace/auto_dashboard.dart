@@ -15,11 +15,16 @@ const domains = [
   'sensor',
   'binary_sensor',
 ];
-String domainOf(String id) => id.split('.').first;
+String domainOf(String id) {
+  final dot = id.indexOf('.');
+  return dot < 0 ? id : id.substring(0, dot);
+}
+
 int _rank(String id, EntityStore states) {
-  final index = domains.indexOf(domainOf(id));
+  final domain = domainOf(id);
+  final index = domains.indexOf(domain);
   if (index < 0) return 100;
-  if (domainOf(id) == 'sensor' &&
+  if (domain == 'sensor' &&
       ![
         'temperature',
         'humidity',
@@ -51,8 +56,11 @@ List<Section> sections(EntityStore states, RegistryStore registry) {
           ? diff
           : area(a).toLowerCase().compareTo(area(b).toLowerCase());
     });
+  // A rank depends on the sensor's device class. Reuse it only for this sort.
+  final ranks = <String, int>{};
+  int rank(String id) => ranks[id] ??= _rank(id, states);
   int compare(String a, String b) {
-    final diff = _rank(a, states).compareTo(_rank(b, states));
+    final diff = rank(a).compareTo(rank(b));
     return diff != 0 ? diff : a.compareTo(b);
   }
 

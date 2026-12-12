@@ -36,7 +36,9 @@ class _HomePageState extends State<HomePage> {
   final revision = ValueNotifier(0);
   bool rows = false;
   bool _pullRefreshing = false;
-  List<Section> groups = [];
+  // Keep only Home's ordering across dashboard switches, never entity values.
+  List<Section>? _homeGroups;
+  List<Section> get groups => _homeGroups ?? const [];
   final history = <(String, String?)>[];
   String? selected;
   (String, String?)? pending;
@@ -211,15 +213,26 @@ class _HomePageState extends State<HomePage> {
         }
       },
     );
-    client.store.onMembership = _changed;
+    client.store.onStructure = () {
+      _homeGroups = null;
+      // Configured views already watch their own entities and conditions.
+      if (widget.dashboard.hasViews) {
+        revision.value++;
+      } else {
+        _changed();
+      }
+    };
     client.onClosed = _changed;
-    client.onRegistry = _changed;
+    client.onRegistry = () {
+      _homeGroups = null;
+      _changed();
+    };
     client.onInvalidated = _changed;
     _group();
   }
 
   void _unbind(HaClient old) {
-    old.store.onMembership = null;
+    old.store.onStructure = null;
     old.onClosed = old.onRegistry = old.onInvalidated = null;
     actions.retire();
   }
@@ -235,6 +248,7 @@ class _HomePageState extends State<HomePage> {
     super.didUpdateWidget(old);
     if (old.client != client || old.dashboard != widget.dashboard) {
       _unbind(old.client);
+      if (old.client != client) _homeGroups = null;
       if (old.dashboard.path != widget.dashboard.path) {
         selected = pending?.$1 == widget.dashboard.path ? pending?.$2 : null;
       }
@@ -257,9 +271,9 @@ class _HomePageState extends State<HomePage> {
     views =
         dashboard.areas?.views(dashboard.path, client.store, client.registry) ??
         objects(dashboard.config?['views']);
-    groups = dashboard.nativeHome
-        ? sections(client.store, client.registry)
-        : [];
+    if (dashboard.nativeHome) {
+      _homeGroups ??= sections(client.store, client.registry);
+    }
   }
 
   @override

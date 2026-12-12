@@ -212,7 +212,7 @@ class _EntityCardState extends State<EntityCard> {
     }
   }
 
-  Widget _target(Widget child, {bool icon = false}) {
+  Widget _target(Widget child, {bool icon = false, BorderRadius? radius}) {
     final client = runner.client;
     VoidCallback? gesture(String field) {
       final key = icon ? 'icon_$field' : field;
@@ -236,6 +236,7 @@ class _EntityCardState extends State<EntityCard> {
     }
 
     return InkWell(
+      borderRadius: radius,
       onTap: gesture('tap_action'),
       onDoubleTap: gesture('double_tap_action'),
       onLongPress: gesture('hold_action'),
@@ -414,6 +415,21 @@ class _EntityCardState extends State<EntityCard> {
           ),
       ],
     );
+    // Text and icon tiles fit inside the rounded surface. Bound only their
+    // ink effects, leaving edge-to-edge images and complex controls clipped.
+    final simple =
+        (type == 'tile' || row) &&
+        featureSpecs.isEmpty &&
+        !iconToggles &&
+        p?.domain != 'cover' &&
+        opts['vertical'] != true;
+    final radius = BorderRadius.circular(
+      row
+          ? 10
+          : badge
+          ? 32
+          : 13,
+    );
     Widget content;
     if (type == 'weather-forecast' && p != null) {
       content = _target(WeatherCard(client: client, presenter: p));
@@ -528,6 +544,7 @@ class _EntityCardState extends State<EntityCard> {
             child: Center(child: symbol),
           ),
           icon: true,
+          radius: simple ? radius : null,
         ),
       );
       final body = _target(
@@ -548,6 +565,7 @@ class _EntityCardState extends State<EntityCard> {
                 )
               : info,
         ),
+        radius: simple ? radius : null,
       );
       final features = [
         if (p != null)
@@ -629,14 +647,8 @@ class _EntityCardState extends State<EntityCard> {
     }
     return Material(
       color: compact ? colors.surfaceContainerLow : colors.surfaceContainer,
-      clipBehavior: Clip.antiAlias,
-      borderRadius: BorderRadius.circular(
-        row
-            ? 10
-            : badge
-            ? 32
-            : 13,
-      ),
+      clipBehavior: simple ? Clip.none : Clip.antiAlias,
+      borderRadius: radius,
       child: content,
     );
   }

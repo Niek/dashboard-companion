@@ -56,7 +56,7 @@ class _FeedState extends State<Feed> {
     );
     SchedulerBinding.instance.addTimingsCallback(_timings);
     _updateList();
-    store.onMembership = () => setState(_updateList);
+    store.onStructure = () => setState(_updateList);
     store.onUpdate = (id) => rows[id]?.value++;
     lifecycle = _watchResume();
   }
@@ -144,7 +144,7 @@ class _FeedState extends State<Feed> {
     lifecycle.dispose();
     scroll.dispose();
     SchedulerBinding.instance.removeTimingsCallback(_timings);
-    store.onMembership = null;
+    store.onStructure = null;
     store.onUpdate = null;
     for (final row in rows.values) {
       row.dispose();

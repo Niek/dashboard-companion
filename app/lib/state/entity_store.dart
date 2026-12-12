@@ -41,7 +41,7 @@ class EntityStore {
   }
 
   void Function(String id)? onUpdate;
-  void Function()? onMembership;
+  void Function()? onStructure;
 
   /// Commit a fully authenticated replacement feed before invoking any watcher.
   void replaceWith(EntityStore fresh) {
@@ -52,7 +52,7 @@ class EntityStore {
     for (final id in {...previous.keys, ...fresh.ids}) {
       _notify(id, previous[id]);
     }
-    onMembership?.call();
+    onStructure?.call();
   }
 
   void apply(Json event, {bool snapshot = false}) {
@@ -74,10 +74,17 @@ class EntityStore {
     final removed = snapshot
         ? [..._entities.keys.where((id) => !next.containsKey(id)), ...removals]
         : removals;
-    final membership =
+    final structureChanged =
         snapshot ||
         removed.isNotEmpty ||
-        next.keys.any((id) => !_entities.containsKey(id));
+        next.keys.any((id) {
+          final old = _entities[id];
+          final current = next[id]!;
+          return old == null ||
+              (!identical(old.attributes, current.attributes) &&
+                  old.attributes['device_class'] !=
+                      current.attributes['device_class']);
+        });
     final previous = _changes.isEmpty
         ? null
         : {
@@ -93,6 +100,6 @@ class EntityStore {
         _notify(id, previous?[id]);
       }
     }
-    if (membership) onMembership?.call();
+    if (structureChanged) onStructure?.call();
   }
 }

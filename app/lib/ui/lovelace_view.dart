@@ -45,6 +45,10 @@ class LovelaceView extends StatefulWidget {
 class _LovelaceViewState extends State<LovelaceView> {
   final stops = <VoidCallback>[];
   final generators = <NormalizedCard>[];
+  // Stable keyed builders let the sliver move unaffected rows without rebuilding
+  // them. Only mounted rows create cards, subscriptions and decoded pictures.
+  final _rows = <int, List<Widget>>{};
+  double? _columnWidth;
   RegistryStore? registry;
   late List<NormalizedCard> main;
   late List<List<NormalizedCard>> sections;
@@ -63,8 +67,16 @@ class _LovelaceViewState extends State<LovelaceView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rows.clear();
+  }
+
+  @override
   void didUpdateWidget(LovelaceView old) {
     super.didUpdateWidget(old);
+    // Parent updates include registry replacement, permissions and refresh.
+    _rows.clear();
     if (view != old.view ||
         widget.actions != old.actions ||
         widget.cached != old.cached) {
@@ -92,9 +104,35 @@ class _LovelaceViewState extends State<LovelaceView> {
     sections = normalized.sections;
     header = normalized.header;
     badges = normalized.badges;
+    final owners = <NormalizedCard, int>{};
+    void assign(NormalizedCard node, int section) {
+      owners[node] = section;
+      for (final child in node.children) {
+        assign(child, section);
+      }
+    }
+
+    for (final (i, group) in sections.indexed) {
+      for (final node in group) {
+        assign(node, i);
+      }
+    }
+    final affected = <String, Set<int>>{};
     for (final node in normalizer.entries) {
+      final section = owners[node];
+      for (final id in dependencies(node.spec.options['visibility'])) {
+        final targets = affected[id] ??= {};
+        if (section != null) targets.add(section);
+      }
       final auto = node.auto;
       if (auto == null) continue;
+      void invalidate() {
+        setState(() {
+          node.invalidate();
+          _rows.remove(section);
+        });
+      }
+
       generators.add(node);
       stops.add(node.invalidate);
       final template = auto.template;
@@ -105,7 +143,7 @@ class _LovelaceViewState extends State<LovelaceView> {
           client.watchTemplateResult(template, (result) {
             if (!mounted) return;
             auto.updateTemplate(result);
-            setState(node.invalidate);
+            invalidate();
           }, config: node.source),
         );
       }
@@ -113,22 +151,36 @@ class _LovelaceViewState extends State<LovelaceView> {
         client.store.watchChanges((id, before, after) {
           if (!node.needsGeneration &&
               auto.affected(id, before, after, client.registry)) {
-            setState(node.invalidate);
+            invalidate();
           }
         }),
       );
     }
     // Only structural conditions trigger a layout pass. Entity values have
     // individual listeners owned by the lazily mounted tiles and badges.
-    final ids = {
-      for (final entry in normalizer.entries)
-        ...dependencies(entry.spec.options['visibility']),
-      for (final badge in badges) ...dependencies(badge.options['visibility']),
-    };
-    for (final id in ids) {
+    for (final badge in badges) {
+      // An absent badge has no mounted row to notice it becoming available.
+      if (badge.id.isNotEmpty) {
+        var present = client.store[badge.id] != null;
+        stops.add(
+          client.store.watch(badge.id, () {
+            final next = client.store[badge.id] != null;
+            if (mounted && next != present) setState(() => present = next);
+          }),
+        );
+      }
+      for (final id in dependencies(badge.options['visibility'])) {
+        affected[id] ??= {};
+      }
+    }
+    for (final MapEntry(key: id, value: targets) in affected.entries) {
+      var state = client.store[id]?.state;
       stops.add(
-        widget.actions.client.store.watch(id, () {
-          if (mounted) setState(() {});
+        client.store.watch(id, () {
+          final next = client.store[id]?.state;
+          if (!mounted || next == state) return;
+          state = next;
+          setState(() => targets.forEach(_rows.remove));
         }),
       );
     }
@@ -308,11 +360,25 @@ class _LovelaceViewState extends State<LovelaceView> {
     return List.generate(length, line);
   }
 
-  List<_Item> _section(List<NormalizedCard> cards, double width) {
-    final items = <_Item>[];
+  List<Widget> _section(List<NormalizedCard> cards, double width) {
+    final items = <Widget>[];
     final half = <NormalizedCard>[];
+    final padding = EdgeInsets.only(bottom: _density.rowGap);
+    // Position within the source card stays stable when an earlier card
+    // appears or disappears, including for paired rows and multi-row stacks.
+    void add(NormalizedCard card, List<_Item> rows) {
+      for (final (i, item) in rows.indexed) {
+        items.add(
+          Builder(
+            key: ValueKey((card.path, i)),
+            builder: (_) => Padding(padding: padding, child: item()),
+          ),
+        );
+      }
+    }
+
     void flush() {
-      if (half.isNotEmpty) items.addAll(_row(half, width, columns: 2));
+      if (half.isNotEmpty) add(half.first, _row(half, width, columns: 2));
       half.clear();
     }
 
@@ -336,7 +402,7 @@ class _LovelaceViewState extends State<LovelaceView> {
         if (half.length == 2) flush();
       } else {
         flush();
-        items.addAll(_expand(card, width));
+        add(card, _expand(card, width));
       }
     }
     flush();
@@ -417,8 +483,8 @@ class _LovelaceViewState extends State<LovelaceView> {
         padding: const EdgeInsets.symmetric(horizontal: _inset),
         sliver: items.length > 1
             ? _columns([
-                items,
-                [badgeBar],
+                _list(items),
+                _list([badgeBar]),
               ])
             : _list([
                 () => Row(
@@ -463,11 +529,11 @@ class _LovelaceViewState extends State<LovelaceView> {
     if (!top && visible.isNotEmpty) yield badgeSliver();
   }
 
-  Widget _columns(List<List<_Item>> columns, {bool sidebar = false}) {
-    if (columns.length == 1) return _list(columns.first);
+  Widget _columns(List<Widget> columns, {bool sidebar = false}) {
+    if (columns.length == 1) return columns.first;
     return SliverCrossAxisGroup(
       slivers: [
-        for (final (i, items) in columns.indexed)
+        for (final (i, sliver) in columns.indexed)
           SliverCrossAxisExpanded(
             flex: sidebar && i == 0 ? 2 : 1,
             sliver: SliverPadding(
@@ -475,7 +541,7 @@ class _LovelaceViewState extends State<LovelaceView> {
                 left: i == 0 ? 0 : _gap / 2,
                 right: i == columns.length - 1 ? 0 : _gap / 2,
               ),
-              sliver: _list(items),
+              sliver: sliver,
             ),
           ),
       ],
@@ -496,13 +562,19 @@ class _LovelaceViewState extends State<LovelaceView> {
       final gaps = _gap * (count - 1);
       final bodyWidth = min(width, count == 1 ? 700.0 : 500.0 * count + gaps);
       final columnWidth = (bodyWidth - gaps) / count;
-      final columns = List.generate(count, (_) => <_Item>[]);
+      if (_columnWidth != columnWidth) {
+        _rows.clear();
+        _columnWidth = columnWidth;
+      }
+      final columns = List.generate(count, (_) => <Widget>[]);
       for (final (i, group) in sections.indexed) {
-        columns[i % count].addAll(_section(group, columnWidth));
+        columns[i % count].addAll(_rows[i] ??= _section(group, columnWidth));
       }
       return SliverPadding(
         padding: EdgeInsets.symmetric(horizontal: (width - bodyWidth) / 2),
-        sliver: _columns(columns),
+        sliver: _columns([
+          for (final rows in columns) SliverList.list(children: rows),
+        ]),
       );
     }
     if (type == 'sidebar') {
@@ -519,7 +591,7 @@ class _LovelaceViewState extends State<LovelaceView> {
           ..._expand(n, wide ? width * .33 : width),
       ];
       return wide
-          ? _columns([primary, aside], sidebar: true)
+          ? _columns([_list(primary), _list(aside)], sidebar: true)
           : _list([...primary, ...aside]);
     }
     if (type == 'panel') {

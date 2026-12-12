@@ -84,6 +84,51 @@ On 12 December 2026, a Poco F1 running ARM64 release builds against the same liv
 
 The app caches up to five dashboards per connection. It requires successful panel and Lovelace event subscriptions before reuse. A targeted update evicts that dashboard, a panel change clears the cache, and reconnect starts empty. The encrypted preview on disk still contains only geometry.
 
+### Offline Mac release benchmark
+
+Run [benchmark.dart](../app/tool/benchmark.dart) in a temporary macOS project. It uses the mobile app's widgets and synthetic data. It opens a local window, prints results and exits. It needs no Home Assistant credentials, network connection to a server or paired devices.
+
+From the repository root on a Mac with the Flutter dependencies cached, run the following commands.
+
+```sh
+host="$(mktemp -d)/bench"
+flutter create --platforms=macos --no-pub --project-name dashboard_companion "$host"
+cp -R app/lib app/assets app/pubspec.yaml app/pubspec.lock "$host/"
+cp app/tool/benchmark.dart "$host/lib/main.dart"
+sed -i '' '/self.setFrame(windowFrame/a\
+    self.setContentSize(NSSize(width: 480, height: 800))\
+    self.center()
+' "$host/macos/Runner/MainFlutterWindow.swift"
+(
+  cd "$host" &&
+  flutter pub get --offline --enforce-lockfile &&
+  flutter build macos --release --no-pub &&
+  for run in 1 2 3; do
+    build/macos/Build/Products/Release/dashboard_companion.app/Contents/MacOS/dashboard_companion
+  done
+)
+```
+
+For a baseline, use the same harness and substitute the earlier revision's `app/lib` before copying the benchmark entry point. Keep the window visible and the display scale unchanged. Times are median/p95 in microseconds. Grouping uses 10 warm-ups and 100 samples with 2,000 sensors in 25 rooms. Frame tests use 20 warm-up updates and 120 measured steps each, with a 150-tile sections view. The switch test alternates Home and Lovelace with both dashboards already available locally. Flutter reports build and raster durations separately. Neither includes network time or measures presentation on an Android display.
+
+On 13 December 2026, the ARM64 macOS release ran with Impeller Metal at 480 × 800 logical pixels and 2× display scale. Each column shows the median of three runs for each statistic.
+
+| Workload | Baseline `1b7296a` median / p95 (ms) | Optimised median / p95 (ms) |
+|---|---:|---:|
+| Group Home sensors | 3.277 / 3.496 | 0.890 / 1.013 |
+| Visibility change, build | 2.469 / 2.712 | 1.178 / 1.575 |
+| Visibility change, raster | 0.256 / 0.312 | 0.583 / 0.846 |
+| Auto-entities change, build | 2.402 / 2.593 | 1.390 / 1.927 |
+| Auto-entities change, raster | 0.265 / 0.330 | 0.528 / 0.872 |
+| Scroll, build | 0.256 / 1.113 | 0.244 / 0.858 |
+| Scroll, raster | 0.713 / 1.063 | 0.621 / 0.928 |
+| Switch dashboards, build | 6.418 / 15.572 | 6.084 / 10.526 |
+| Switch dashboards, raster | 0.346 / 0.431 | 0.316 / 0.394 |
+
+Section changes took less time to build and more time to rasterise. Scrolling varied across runs. Measure frame delivery on the target panels before drawing conclusions about FPS.
+
+Seven 220-point picture cards loaded a synthetic 1920 × 1080 PNG. Decoded pixel storage fell from 24.61 to 2.91 MiB, estimated from the actual image dimensions at four bytes per pixel. The test PNG was 18,844 bytes. The shared 24 MiB allowance covers estimated pixels and encoded originals retained for zoom. Large originals can reduce the savings. Near the limit the app reduces resolution and zoom can fall back to the preview of the same frame. Network buffers, temporary decoder allocations and GPU overhead are outside this estimate. Total process memory was not measured.
+
 ## Inspect dashboards
 
 ### From JSON files
