@@ -516,15 +516,36 @@ class _EntityCardState extends State<EntityCard> {
               send: _send,
             ),
       ];
-      // Reserve the icon and switch hit areas plus space for a scaled label.
-      final inlineToggle =
-          !vertical &&
-          features.length == 1 &&
-          features.single.type == 'toggle' &&
-          (widget.tileWidth ?? 0) >=
-              (showIcon ? 48 : 0) +
-                  68 +
-                  6 * MediaQuery.textScalerOf(context).scale(14);
+      // Use the same breakpoint for switches and dimmers in adjacent tiles.
+      late final controlWidth =
+          (widget.tileWidth ?? 0) -
+          (showIcon ? 48 : 0) -
+          6 * MediaQuery.textScalerOf(context).scale(14);
+      Widget? inlineFeature;
+      if (!vertical && features.length == 1 && controlWidth >= 68) {
+        final feature = features.single;
+        if (feature.type == 'toggle') {
+          inlineFeature = Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: feature,
+          );
+        } else if (feature.type == 'light-brightness' &&
+            opts['features_position'] != 'bottom') {
+          // Leave room for the name and keep at least 64 dp of slider travel.
+          inlineFeature = ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: (controlWidth - 8).clamp(88.0, 220.0),
+              maxHeight: 48,
+            ),
+            child: SliderTheme(
+              data: SliderTheme.of(
+                context,
+              ).copyWith(padding: const EdgeInsets.symmetric(horizontal: 12)),
+              child: feature,
+            ),
+          );
+        }
+      }
       content = vertical
           ? Column(
               mainAxisSize: MainAxisSize.min,
@@ -534,11 +555,7 @@ class _EntityCardState extends State<EntityCard> {
               children: [
                 if (showIcon) iconTarget,
                 Expanded(child: body),
-                if (inlineToggle)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 8),
-                    child: features.single,
-                  ),
+                ?inlineFeature,
                 if (row && iconToggles)
                   Switch(
                     value: p!.active,
@@ -549,7 +566,7 @@ class _EntityCardState extends State<EntityCard> {
                   ),
               ],
             );
-      if (features.isNotEmpty && !inlineToggle) {
+      if (features.isNotEmpty && inlineFeature == null) {
         content = Column(
           mainAxisSize: MainAxisSize.min,
           children: [content, ...features],

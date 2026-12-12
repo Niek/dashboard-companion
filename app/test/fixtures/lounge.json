@@ -14,7 +14,7 @@
               "icon_tap_action": {"action": "toggle", "confirmation": {"text": "Change the lamp?"}},
               "hold_action": {"action": "navigate", "navigation_path": "/lovelace/details"}},
             {"type": "tile", "entity": "light.wall", "grid_options": {"columns": 6}},
-            {"type": "tile", "entity": "light.ceiling", "features": [{"type": "light-brightness"}]}
+            {"type": "tile", "entity": "light.ceiling", "features_position": "bottom", "features": [{"type": "light-brightness"}]}
           ]
         },
         {

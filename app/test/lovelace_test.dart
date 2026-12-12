@@ -16,6 +16,17 @@ import 'package:material_ui/material_ui.dart';
 
 import 'home_test.dart' show TestClient;
 
+class _LightClient extends TestClient {
+  final levels = <int>[];
+
+  @override
+  Future<void> call(String id, String service, Json data) async {
+    expect(id, 'light.ceiling');
+    expect(service, 'turn_on');
+    levels.add(data['brightness'] as int);
+  }
+}
+
 Json fixture() =>
     jsonDecode(File('test/fixtures/lounge.json').readAsStringSync()) as Json;
 
@@ -345,6 +356,83 @@ void main() {
       greaterThan(t.getBottomLeft(find.text('Tuin')).dy),
     );
   });
+
+  testWidgets(
+    'brightness fits beside the label like a switch and stays draggable',
+    (t) async {
+      final client = _LightClient();
+      addTearDown(client.close);
+      client.store.apply({
+        'a': {
+          'light.wall': state('on', 'Tuin'),
+          'light.ceiling': state('on', 'Slaapkamer', {
+            'brightness': 140,
+            'supported_color_modes': ['brightness'],
+          }),
+        },
+      });
+      final config = fixture();
+      config['views'][0]['sections'] = [
+        {
+          'cards': [
+            {
+              'type': 'horizontal-stack',
+              'cards': [
+                {
+                  'type': 'tile',
+                  'entity': 'light.wall',
+                  'color': 'orange',
+                  'icon': 'mdi:string-lights',
+                  'features': [
+                    {'type': 'toggle'},
+                  ],
+                },
+                {
+                  'type': 'tile',
+                  'entity': 'light.ceiling',
+                  'color': 'deep-purple',
+                  'icon': 'mdi:bed',
+                  'features': [
+                    {'type': 'light-brightness'},
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+      await mount(
+        t,
+        client,
+        config,
+        size: const Size(516, 480),
+        mode: Brightness.dark,
+      );
+      final tile = find.widgetWithText(EntityCard, 'Slaapkamer');
+      final slider = find.byType(Slider);
+      expect(
+        t.getSize(tile).height,
+        t.getSize(find.widgetWithText(EntityCard, 'Tuin')).height,
+      );
+      expect(t.getCenter(slider).dy, t.getCenter(find.byType(Switch)).dy);
+      expect(t.getSize(slider).height, 48);
+      expect(
+        t.getTopLeft(slider).dx,
+        greaterThan(t.getTopRight(find.text('Slaapkamer')).dx),
+      );
+      await t.drag(slider, const Offset(60, 0));
+      await t.pumpAndSettle();
+      expect(client.levels.last, 255);
+
+      t.view.physicalSize = const Size(320, 480);
+      await t.pumpAndSettle();
+      expect(t.getCenter(slider).dx, t.getCenter(tile).dx);
+      expect(
+        t.getTopLeft(slider).dy,
+        greaterThan(t.getBottomLeft(find.text('Slaapkamer')).dy),
+      );
+    },
+  );
 
   Json columnDashboard(String type, {int? limit, int count = 5}) {
     final cards = [
