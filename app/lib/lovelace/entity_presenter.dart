@@ -62,6 +62,56 @@ class EntityPresenter {
     'unlocked',
     'home',
   ].contains(state);
+
+  // Lovelace stateActive also colours readings, including zero, and buttons
+  // that have never been pressed. Keep switch values tied to active above.
+  bool get colorActive {
+    if (state == 'unavailable') return false;
+    final domain = this.domain;
+    if (state == 'unknown') {
+      return const {
+        'ai_task',
+        'button',
+        'conversation',
+        'event',
+        'image',
+        'infrared',
+        'input_button',
+        'notify',
+        'radio_frequency',
+        'scene',
+        'stt',
+        'tag',
+        'tts',
+        'wake_word',
+        'datetime',
+      }.contains(domain);
+    }
+    if (domain == 'alert') return state != 'idle';
+    if (state == 'off') return false;
+    return switch (domain) {
+      'alarm_control_panel' => state != 'disarmed',
+      'cover' || 'valve' => state != 'closed',
+      'device_tracker' || 'person' => state != 'not_home',
+      'lawn_mower' ||
+      'vacuum' => !const ['idle', 'docked', 'paused'].contains(state),
+      'lock' => state != 'locked',
+      'media_player' => state != 'standby',
+      'plant' => state == 'problem',
+      'group' => const [
+        'on',
+        'home',
+        'open',
+        'locked',
+        'problem',
+      ].contains(state),
+      'timer' => state == 'active',
+      'timer_list' => state != '0',
+      'camera' => state == 'streaming' || state == 'recording',
+      _ => true,
+    };
+  }
+
   Color color(ColorScheme colors) {
     if (!active) return colors.onSurfaceVariant;
     final dark = colors.brightness == Brightness.dark;

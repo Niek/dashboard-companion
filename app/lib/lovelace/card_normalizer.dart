@@ -1,6 +1,7 @@
 import '../core/models/entity.dart';
 import 'action_runner.dart';
 import 'auto_entities.dart';
+import 'card_color.dart';
 
 enum Support { supported, adapted, simplified, unsupported }
 
@@ -203,9 +204,19 @@ class CardNormalizer {
       'footer',
       'badges',
       'theme',
-      'color',
     ]) {
       if (source.containsKey(key)) issues.add(key);
+    }
+    if (source.containsKey('color') &&
+        (!const [
+              'tile',
+              'button',
+              'entity',
+              'heading',
+              'shortcut',
+            ].contains(kind) ||
+            cardColor(source['color']) == null)) {
+      issues.add('color');
     }
     final rows = <CardSpec>[];
     if ((kind == 'entities' || kind == 'picture-glance') &&
@@ -218,6 +229,9 @@ class CardNormalizer {
         }
         final unknown =
             row.containsKey('type') && row['type'] != 'simple-entity';
+        if (row.containsKey('color') && cardColor(row['color']) == null) {
+          issues.add('color');
+        }
         if (unknown ||
             row.keys
                 .where(gestures.contains)
@@ -327,20 +341,30 @@ class CardNormalizer {
         final node = badge is String
             ? <String, dynamic>{'entity': badge}
             : badge;
-        if (node is Json &&
-            node['entity'] is String &&
-            (node['type'] ?? 'entity') == 'entity') {
-          badges.add(
-            CardSpec(
-              node['entity'],
-              options: {
-                ...node,
-                'type': 'badge',
-                'visibility': conditions(node, guards),
-              },
-            ),
-          );
+        if (node is! Json) continue;
+        final shortcut = node['type'] == 'shortcut';
+        final id = label(node['entity']);
+        final text = label(node['text']).trim();
+        if (shortcut) {
+          if (text.isEmpty && label(node['icon']).isEmpty) continue;
+        } else if (id.isEmpty || (node['type'] ?? 'entity') != 'entity') {
+          continue;
         }
+        badges.add(
+          CardSpec(
+            shortcut ? '' : id,
+            options: {
+              ...node,
+              if (shortcut) ...{
+                'name': text,
+                'show_name': text.isNotEmpty,
+                'icon': label(node['icon'], 'mdi:flash'),
+              },
+              'type': 'badge',
+              'visibility': conditions(node, guards),
+            },
+          ),
+        );
       }
     }
     return (header: header, main: main, sections: sections, badges: badges);

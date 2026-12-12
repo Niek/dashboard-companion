@@ -13,10 +13,12 @@ class CoverTile extends StatefulWidget {
   const CoverTile({
     super.key,
     required this.presenter,
+    required this.accent,
     required this.send,
     required this.target,
   });
   final EntityPresenter presenter;
+  final Color? accent;
   final Send? send;
   final Widget Function(Widget, {bool icon}) target;
 
@@ -67,6 +69,7 @@ class _CoverTileState extends State<CoverTile> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = theme.colorScheme;
+    final accent = widget.accent;
     final value = drag ?? position;
     final moving =
         drag == null && (p.state == 'opening' || p.state == 'closing');
@@ -93,8 +96,10 @@ class _CoverTileState extends State<CoverTile> {
             style: IconButton.styleFrom(
               minimumSize: const Size(36, 36),
               padding: EdgeInsets.zero,
-              backgroundColor: highlight ? c.primary : null,
-              foregroundColor: highlight ? c.onPrimary : c.onSurface,
+              backgroundColor: highlight ? accent ?? c.primary : null,
+              foregroundColor: highlight
+                  ? accent?.contrastingInk ?? c.onPrimary
+                  : c.onSurface,
             ),
             icon: Icon(icon, size: service == 'stop_cover' ? 20 : 23),
           ),
@@ -136,7 +141,9 @@ class _CoverTileState extends State<CoverTile> {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontSize: 13,
-                  color: moving ? c.primary : c.onSurfaceVariant,
+                  color: moving && accent == null
+                      ? c.primary
+                      : c.onSurfaceVariant,
                 ),
               ),
           ],
@@ -158,8 +165,8 @@ class _CoverTileState extends State<CoverTile> {
           final narrow = box.maxWidth < 156;
           final width = narrow ? 36.0 : (box.maxWidth - 115).clamp(42.0, 66.0);
           Widget blind = value == null
-              ? Center(child: Icon(p.icon, color: p.color(c)))
-              : _Blind(open: value);
+              ? Center(child: Icon(p.icon, color: accent ?? p.color(c)))
+              : _Blind(open: value, accent: accent);
           if (value != null && allows('set_cover_position')) {
             void change(DragUpdateDetails details) {
               final target =
@@ -236,8 +243,9 @@ class _CoverTileState extends State<CoverTile> {
 }
 
 class _Blind extends StatelessWidget {
-  const _Blind({required this.open});
+  const _Blind({required this.open, required this.accent});
   final int open;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -250,7 +258,9 @@ class _Blind extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ColoredBox(
-            color: dark ? const Color(0xff293c3c) : const Color(0xffd5e7e5),
+            color:
+                accent?.tint(.16) ??
+                (dark ? const Color(0xff293c3c) : const Color(0xffd5e7e5)),
           ),
           Center(child: Container(width: 2, color: c.surfaceContainerLow)),
           Center(child: Container(height: 2, color: c.surfaceContainerLow)),
@@ -260,7 +270,9 @@ class _Blind extends StatelessWidget {
             right: 0,
             height: edge + 1,
             child: ColoredBox(
-              color: dark ? const Color(0xff3d7974) : const Color(0xff54a39b),
+              color:
+                  accent?.tint(.68) ??
+                  (dark ? const Color(0xff3d7974) : const Color(0xff54a39b)),
             ),
           ),
           for (double y = 7; y < edge - 1; y += 7)
@@ -280,7 +292,7 @@ class _Blind extends StatelessWidget {
             height: _rail,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: c.primary,
+                color: accent ?? c.primary,
                 borderRadius: const BorderRadius.vertical(
                   bottom: Radius.circular(5),
                 ),
@@ -291,7 +303,7 @@ class _Blind extends StatelessWidget {
                   height: 3,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(2),
-                    color: c.onPrimary,
+                    color: accent?.contrastingInk ?? c.onPrimary,
                   ),
                 ),
               ),

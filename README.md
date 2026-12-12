@@ -40,6 +40,12 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.
 - **Recover a missing or unsupported dashboard.** Choose **Open native Home** to save Home as your new default. Home may show more devices than a custom dashboard. Your Home Assistant account determines what you can access.
 
+### Which widget colours are supported?
+
+Set `color` in Home Assistant to a Lovelace colour name such as `light-blue` or a quoted hex value such as `'#93c47d'`. Dashboard Companion uses the default Home Assistant palette for tiles, entity rows and cards, buttons, headings, shortcuts and badges. Shortcut badges need explicit text or an icon.
+
+Active tiles also colour their switches, sliders and blind controls. Inactive entities such as lights that are off use a neutral colour. Custom themes, `card_mod` styles and colour templates are unsupported.
+
 ### How do I align a Markdown header?
 
 Set `header.layout` on the Lovelace view. The default is `center`. Use `start` for leading alignment or `responsive` to move badges beside the heading on screens at least 768 logical pixels wide. Markdown cards in the body keep their usual alignment.

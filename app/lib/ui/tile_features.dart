@@ -8,17 +8,27 @@ import '../core/models/entity.dart';
 
 typedef Send = Future<void> Function(String service, Json data, {bool confirm});
 
+extension ControlColor on Color {
+  Color tint(double opacity) => withValues(alpha: a * opacity);
+
+  // Choose whichever of black and white gives the higher contrast ratio.
+  Color get contrastingInk =>
+      computeLuminance() > .179 ? Colors.black : Colors.white;
+}
+
 class TileFeature extends StatelessWidget {
   const TileFeature({
     super.key,
     required this.type,
     required this.presenter,
     required this.send,
+    this.accent,
     this.controls,
   });
   final String type;
   final EntityPresenter presenter;
   final Send send;
+  final Color? accent;
   final List? controls;
 
   @override
@@ -101,6 +111,7 @@ class TileFeature extends StatelessWidget {
               child: Semantics(
                 label: 'Volume',
                 child: LiveSlider(
+                  activeColor: accent,
                   min: 0,
                   max: 100,
                   current: level * 100.0,
@@ -150,7 +161,12 @@ class TileFeature extends StatelessWidget {
       }
     }
     if (type == 'toggle' && allows('toggle')) {
-      return Switch(value: p.active, onChanged: (_) => send('toggle', {}));
+      return Switch(
+        value: p.active,
+        activeTrackColor: accent,
+        activeThumbColor: accent?.contrastingInk,
+        onChanged: (_) => send('toggle', {}),
+      );
     }
     if (type == 'cover-open-close' && p.domain == 'cover') {
       return Wrap(
@@ -175,6 +191,7 @@ class TileFeature extends StatelessWidget {
           current.isFinite &&
           allows('turn_on', {'brightness': 50})) {
         return LiveSlider(
+          activeColor: accent,
           min: 1,
           max: 255,
           current: current.toDouble(),
@@ -195,9 +212,11 @@ class LiveSlider extends StatefulWidget {
     required this.max,
     required this.current,
     required this.submit,
+    this.activeColor,
     this.step = 1,
   });
   final double min, max, current, step;
+  final Color? activeColor;
   final Future<void> Function(double) submit;
   @override
   State<LiveSlider> createState() => _LiveSliderState();
@@ -250,6 +269,7 @@ class _LiveSliderState extends State<LiveSlider> {
 
   @override
   Widget build(BuildContext context) => Slider(
+    activeColor: widget.activeColor,
     min: widget.min,
     max: widget.max,
     value: (drag ?? widget.current).clamp(widget.min, widget.max),

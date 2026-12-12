@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/models/entity.dart';
 import '../lovelace/action_runner.dart';
+import '../lovelace/card_color.dart';
 import '../lovelace/entity_presenter.dart';
 import '../lovelace/visibility.dart';
 
@@ -272,7 +273,16 @@ class _EntityCardState extends State<EntityCard> {
     final showControls = client.refreshing
         ? client.supportsControls && !runner.readOnly && !card.readOnly
         : runner.canAct(card, width);
-    final color = p?.color(colors) ?? colors.primary;
+    final configured = cardColor(
+      opts['color'],
+      dark: colors.brightness == Brightness.dark,
+    );
+    final accent = configured == null
+        ? null
+        : p == null || p.colorActive
+        ? Color(configured)
+        : colors.onSurfaceVariant;
+    final color = accent ?? p?.color(colors) ?? colors.primary;
     final row = type == 'entities';
     final heading = type == 'heading';
     final badge = type == 'badge';
@@ -283,7 +293,8 @@ class _EntityCardState extends State<EntityCard> {
         allowedService(card.id, entity, 'toggle', {});
     final title = label(
       opts['heading'],
-      p?.name ?? label(opts['name'], label(opts['title'])),
+      p?.name ??
+          label(opts['name'], label(opts['label'], label(opts['title']))),
     );
     final name = Text(
       title,
@@ -308,11 +319,21 @@ class _EntityCardState extends State<EntityCard> {
         mdi[label(opts['icon']).replaceFirst('mdi:', '')] ??
         Icons.dashboard_outlined;
     final icon = Icon(glyph, color: color, size: badge ? 16 : 20);
-    final symbol = DecoratedBox(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color.withValues(alpha: .12),
-      ),
+    // Keep the configured glyph colour even when it nearly matches the card.
+    late final needsBacking =
+        accent != null &&
+        (colors.brightness == Brightness.dark
+            ? accent.computeLuminance() < .08
+            : accent.computeLuminance() > .62);
+    late final backing = BoxDecoration(
+      shape: BoxShape.circle,
+      color: needsBacking ? colors.onSurface.tint(.6) : color.tint(.12),
+    );
+    late final plainIcon = needsBacking
+        ? DecoratedBox(decoration: backing, child: icon)
+        : icon;
+    late final symbol = DecoratedBox(
+      decoration: backing,
       child: Padding(padding: const EdgeInsets.all(6), child: icon),
     );
     if (heading) {
@@ -321,7 +342,10 @@ class _EntityCardState extends State<EntityCard> {
           padding: const EdgeInsets.fromLTRB(4, 5, 4, 1),
           child: Row(
             children: [
-              if (opts['icon'] != null) ...[icon, const SizedBox(width: 8)],
+              if (opts['icon'] != null) ...[
+                plainIcon,
+                const SizedBox(width: 8),
+              ],
               Expanded(child: name),
             ],
           ),
@@ -362,6 +386,7 @@ class _EntityCardState extends State<EntityCard> {
       content = CoverTile(
         key: ValueKey((card.id, runner)),
         presenter: p!,
+        accent: accent,
         send: showControls ? _send : null,
         target: _target,
       );
@@ -447,7 +472,7 @@ class _EntityCardState extends State<EntityCard> {
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (showIcon) ...[icon, const SizedBox(width: 6)],
+                    if (showIcon) ...[plainIcon, const SizedBox(width: 6)],
                     Flexible(child: info),
                   ],
                 ),
@@ -487,6 +512,7 @@ class _EntityCardState extends State<EntityCard> {
                   ? (f['controls'] is List ? f['controls'] as List : const [])
                   : null,
               presenter: p,
+              accent: accent,
               send: _send,
             ),
       ];
@@ -516,6 +542,8 @@ class _EntityCardState extends State<EntityCard> {
                 if (row && iconToggles)
                   Switch(
                     value: p!.active,
+                    activeTrackColor: accent,
+                    activeThumbColor: accent?.contrastingInk,
                     onChanged: (_) =>
                         _dispatch(card.action('icon_tap_action')!),
                   ),

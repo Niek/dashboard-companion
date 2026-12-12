@@ -356,8 +356,9 @@ class _LovelaceViewState extends State<LovelaceView> {
         .where(
           (badge) =>
               badge.visible(rules) &&
-              client.store[badge.id] != null &&
-              client.registry.visible(badge.id),
+              (badge.id.isEmpty ||
+                  client.store[badge.id] != null &&
+                      client.registry.visible(badge.id)),
         )
         .toList();
     final responsive =
