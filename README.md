@@ -2,6 +2,11 @@
 
 A native Flutter client for Home Assistant on Android 8.1+ and iOS 15+. Browse entities by floor and area in Home or open an existing Lovelace dashboard.
 
+<p align="center">
+  <a href="https://play.google.com/apps/internaltest/4699089780327704641"><img src="docs/badges/google-play.svg" height="44" alt="Join the Google Play internal test for Android"></a><br>
+  <sub>Sign in with an invited Google account.</sub>
+</p>
+
 ## Try it
 
 1. Tap **Find nearby servers** or enter your HTTPS server origin. Verify the address before connecting. HTTP requires explicit consent for a local IP and exposes credentials and states to the network.
