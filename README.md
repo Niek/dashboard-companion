@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://play.google.com/apps/internaltest/4699089780327704641"><img src="docs/badges/google-play.svg" height="44" alt="Join the Google Play internal test"></a>
+  <a href="https://play.google.com/store/apps/details?id=nl.niek.dashboardcompanion"><img src="docs/badges/google-play.svg" height="44" alt="Join the Dashboard Companion open beta on Google Play"></a>
   <a href="https://testflight.apple.com/join/vUaSdnbe"><img src="docs/badges/testflight.svg" height="44" alt="Join the public TestFlight beta for iPhone and iPad"></a><br>
-  <sub>Android 8.1+ requires an invitation. The iOS 15+ beta opens to everyone after Apple approves the first build.</sub>
+  <sub>Android 8.1+ · iOS 15+<br>Each public beta opens after store approval. You can also <a href="https://play.google.com/apps/testing/nl.niek.dashboardcompanion">join the Android beta on the web</a>.</sub>
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@ The app stores one account in Android Keystore-backed storage or the iOS Keychai
 
 Dashboard Companion uses Flutter and targets Android 8.1+ and iOS 15+.
 
-[Build and test](docs/development.md#build-and-test) · [Install an APK](docs/development.md#install-an-android-apk) · [Inspect dashboards](docs/development.md#inspect-dashboards)
+[Build and test](docs/development.md#build-and-test) · [Install an APK](docs/development.md#install-an-android-apk) · [Inspect dashboards](docs/development.md#inspect-dashboards) · [Privacy policy](PRIVACY.md)
 
 ## License
 
