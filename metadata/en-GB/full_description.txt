@@ -1,0 +1,15 @@
+Turn a phone, tablet or wall panel into a dashboard for your Home Assistant installation. Check the kitchen temperature, dim the living room lights or close the blinds from one screen.
+
+Browse by room
+Home groups your devices and sensors by floor and area. Switch between a list and a grid, tap a tile for details or tap its icon to toggle a supported device.
+
+Use your own dashboards
+Open an existing Lovelace dashboard or browse an Areas dashboard one room at a time. Dashboard Companion renders supported cards natively. Some custom cards and actions are unavailable.
+
+Set up a shared screen
+Choose read-only mode for a display panel. If the connection drops, the last view stays visible while the app reconnects.
+
+Try it offline
+Choose Offline replay on the sign-in screen to explore sample devices without a server. To control your own home, connect to your Home Assistant server and sign in with your existing account.
+
+Dashboard Companion is an independent, open-source app. It is not affiliated with the Home Assistant project.

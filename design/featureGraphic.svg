@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="500" viewBox="0 0 1024 500">
+  <defs>
+    <linearGradient id="sky" x1="0" x2="1" y1="0" y2="0.65">
+      <stop stop-color="#0E3854"/>
+      <stop offset="1" stop-color="#075C70"/>
+    </linearGradient>
+    <clipPath id="screen"><rect width="302" height="477" rx="22"/></clipPath>
+    <clipPath id="mark"><rect width="76" height="76" rx="18"/></clipPath>
+  </defs>
+  <rect width="1024" height="500" fill="url(#sky)"/>
+  <circle cx="803" cy="210" r="378" fill="#087886"/>
+  <circle cx="803" cy="210" r="283" fill="#129A9F"/>
+  <image transform="translate(78 100)" clip-path="url(#mark)" xlink:href="icon.svg" width="76" height="76"/>
+  <g font-family="Helvetica Neue, sans-serif" fill="#fff">
+    <text x="74" y="254" font-weight="bold" font-size="57" letter-spacing="-2">Dashboard</text>
+    <text x="74" y="317" font-weight="bold" font-size="57" letter-spacing="-2">Companion</text>
+    <text x="78" y="376" font-size="28" fill="#B5FAF1">for Home Assistant</text>
+  </g>
+  <g transform="translate(464 49) rotate(-5 151 238)">
+    <rect x="-7" y="-7" width="316" height="491" rx="29" fill="#082632"/>
+    <image clip-path="url(#screen)" xlink:href="../docs/screenshots/home.png" width="302" height="477"/>
+  </g>
+  <g transform="translate(671 113) rotate(5 151 238)">
+    <rect x="-7" y="-7" width="316" height="491" rx="29" fill="#082632"/>
+    <image clip-path="url(#screen)" xlink:href="../docs/screenshots/lovelace.png" width="302" height="477"/>
+  </g>
+</svg>
