@@ -9,8 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://play.google.com/apps/internaltest/4699089780327704641"><img src="docs/badges/google-play.svg" height="44" alt="Join the Google Play internal test"></a><br>
-  <sub>Android 8.1+ · Invited Google accounts only</sub>
+  <a href="https://play.google.com/apps/internaltest/4699089780327704641"><img src="docs/badges/google-play.svg" height="44" alt="Join the Google Play internal test"></a>
+  <a href="https://testflight.apple.com/join/vUaSdnbe"><img src="docs/badges/testflight.svg" height="44" alt="Join the public TestFlight beta for iPhone and iPad"></a><br>
+  <sub>Android 8.1+ requires an invitation. The iOS 15+ beta opens to everyone after Apple approves the first build.</sub>
 </p>
 
 <p align="center">
