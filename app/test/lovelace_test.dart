@@ -103,6 +103,8 @@ Future<void> mount(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // Linux and macOS rasterize the same bundled fonts differently.
+  final goldenDir = 'goldens/${Platform.operatingSystem}';
   setUpAll(() async {
     final root = Platform.environment['FLUTTER_ROOT']!;
     final fonts = '$root/bin/cache/artifacts/material_fonts';
@@ -136,7 +138,7 @@ void main() {
         await expectLater(
           find.byType(Scaffold),
           matchesGoldenFile(
-            'goldens/${size.width.toInt()}x${size.height.toInt()}-${mode.name}.png',
+            '$goldenDir/${size.width.toInt()}x${size.height.toInt()}-${mode.name}.png',
           ),
         );
       });
