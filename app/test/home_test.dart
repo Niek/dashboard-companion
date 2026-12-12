@@ -29,7 +29,7 @@ class TestClient extends HaClient {
   }
   int calls = 0;
   @override
-  bool get canWrite => !closed;
+  bool get supportsControls => !closed;
   @override
   Future<void> call(String id, String service, Json data) async {
     expect(id, 'light.desk');

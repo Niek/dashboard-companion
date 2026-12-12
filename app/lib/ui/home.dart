@@ -271,7 +271,8 @@ class _HomePageState extends State<HomePage> {
     final cached = dashboard.component == 'cached';
     final areas = dashboard.areas != null;
     final lovelace = dashboard.hasViews || cached || areas;
-    final stale = client.closed || client.needsReload || client.switching;
+    final refreshing = client.refreshing;
+    final stale = client.closed || refreshing;
     final back =
         history.isNotEmpty ||
         view?['subview'] == true ||
@@ -279,8 +280,8 @@ class _HomePageState extends State<HomePage> {
     final tabs = views.indexed.where((pair) => tab(pair.$2)).toList();
     final status = client.closed
         ? 'Offline · read-only'
-        : client.needsReload || client.switching
-        ? 'Dashboard changed'
+        : refreshing
+        ? 'Refreshing…'
         : client.registryPending
         ? 'Updating…'
         : widget.readOnly || !client.canWrite
@@ -317,10 +318,10 @@ class _HomePageState extends State<HomePage> {
         appBar: AppBar(
           toolbarHeight: 48 * textScale.clamp(1.0, 2.0),
           leadingWidth: 48,
-          leading: back && !stale
+          leading: back && !client.closed
               ? IconButton(
                   tooltip: 'Back',
-                  onPressed: _back,
+                  onPressed: refreshing ? null : _back,
                   icon: const Icon(Icons.arrow_back),
                 )
               : IconButton(
@@ -360,9 +361,16 @@ class _HomePageState extends State<HomePage> {
                 onPressed: () => setState(() => rows = !rows),
               ),
             IconButton(
-              tooltip: 'Refresh',
-              onPressed: () => widget.reload(dashboard.path),
-              icon: const Icon(Icons.refresh),
+              tooltip: refreshing ? 'Refreshing dashboard…' : 'Refresh',
+              onPressed: refreshing
+                  ? null
+                  : () => widget.reload(dashboard.path),
+              icon: refreshing
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
             ),
             PopupMenuButton<String>(
               onSelected: (value) =>
@@ -381,10 +389,11 @@ class _HomePageState extends State<HomePage> {
             ),
           ],
         ),
-        body: SafeArea(
+        body: _DashboardBody(
+          refreshing: refreshing,
           child: Column(
             children: [
-              if (stale)
+              if (client.closed)
                 Container(
                   width: double.infinity,
                   color: colors.secondaryContainer,
@@ -395,9 +404,7 @@ class _HomePageState extends State<HomePage> {
                   child: Text(
                     cached
                         ? 'Cached layout · Waiting for Home Assistant'
-                        : client.closed
-                        ? 'Offline · Showing last known state'
-                        : 'Refreshing dashboard…',
+                        : 'Offline · Showing last known state',
                     style: theme.textTheme.labelLarge?.copyWith(
                       color: colors.onSecondaryContainer,
                     ),
@@ -431,7 +438,7 @@ class _HomePageState extends State<HomePage> {
                               label(item['path'], 'View ${i + 1}'),
                             ),
                           ),
-                          onSelected: stale
+                          onSelected: client.closed
                               ? null
                               : (_) => _go(dashboard.path, keyFor(i)),
                         ),
@@ -564,4 +571,18 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+}
+
+class _DashboardBody extends StatelessWidget {
+  const _DashboardBody({required this.refreshing, required this.child});
+  final bool refreshing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: ExcludeFocus(
+      excluding: refreshing,
+      child: IgnorePointer(ignoring: refreshing, child: child),
+    ),
+  );
 }

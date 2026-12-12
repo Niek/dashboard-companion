@@ -41,6 +41,130 @@ Json auto(List<Json> include, {List<Json> exclude = const []}) => {
 };
 
 void main() {
+  testWidgets('refresh keeps tabs, controls and template rows in place', (
+    t,
+  ) async {
+    final client = _TemplateClient();
+    addTearDown(client.close);
+    Future<void> load() => mount(
+      t,
+      client,
+      {
+        'views': [
+          {
+            'title': 'Overview',
+            'type': 'sections',
+            'sections': [
+              {
+                'cards': [
+                  {
+                    'type': 'tile',
+                    'entity': 'light.desk',
+                    'features': [
+                      {'type': 'toggle'},
+                    ],
+                  },
+                  {
+                    'type': 'custom:auto-entities',
+                    'filter': {'template': '{{ matches }}'},
+                    'else': {'type': 'markdown', 'content': 'All clear'},
+                  },
+                  {'type': 'heading', 'heading': 'Below'},
+                ],
+              },
+            ],
+          },
+          {'title': 'Other', 'cards': []},
+        ],
+      },
+      reload: (_) {
+        client.switching = true;
+        client.onInvalidated!();
+      },
+    );
+
+    await load();
+    expect(find.textContaining('Unavailable'), findsNothing);
+    expect(find.textContaining('All clear'), findsNothing);
+    final tab = t.getTopLeft(find.text('Overview'));
+    final toggle = t.getTopLeft(find.byType(Switch));
+    final initial = t.getTopLeft(find.text('Below'));
+    client.render!([]);
+    await t.pump();
+    final below = t.getTopLeft(find.text('Below'));
+    expect(below.dy, greaterThan(initial.dy));
+    void checkPositions() {
+      expect(t.getTopLeft(find.text('Overview')), tab);
+      expect(t.getTopLeft(find.byType(Switch)), toggle);
+      expect(t.getTopLeft(find.text('Below')), below);
+      expect(find.textContaining('All clear'), findsOneWidget);
+    }
+
+    checkPositions();
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.byTooltip('Refresh'));
+      await t.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(client.canWrite, isFalse);
+      checkPositions();
+      await t.tapAt(t.getCenter(find.byType(Switch)));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(client.calls, 0);
+      client.switching = false;
+      await load();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      checkPositions();
+      client.render!([]);
+      await t.pump();
+      checkPositions();
+    }
+    await t.tap(find.byType(Switch));
+    await t.pumpAndSettle();
+    expect(client.calls, 1);
+    client.close();
+    await t.pumpAndSettle();
+    expect(find.text('Offline · Showing last known state'), findsOneWidget);
+    expect(find.byType(Switch), findsNothing);
+  });
+
+  testWidgets('only identical templates on the same connection retain rows', (
+    t,
+  ) async {
+    final client = _TemplateClient();
+    final other = _TemplateClient();
+    addTearDown(client.close);
+    addTearDown(other.close);
+    Future<void> load(_TemplateClient c, String title) => mount(
+      t,
+      c,
+      dashboard({
+        'type': 'custom:auto-entities',
+        'card': {'type': 'entities', 'title': title},
+        'filter': {'template': '{{ matches }}'},
+      }),
+    );
+    await load(client, 'First');
+    client.render!(['light.desk', 'sensor.other']);
+    await t.pump();
+    expect(find.byType(EntityCard), findsNWidgets(2));
+    await load(client, 'First');
+    expect(find.byType(EntityCard), findsNWidgets(2));
+    client.render!(null);
+    await t.pump();
+    expect(find.textContaining('Unavailable'), findsOneWidget);
+    expect(find.byType(EntityCard), findsNothing);
+    client.render!(['light.desk']);
+    await t.pump();
+    await load(client, 'Changed');
+    expect(find.byType(EntityCard), findsNothing);
+    client.render!(['light.desk']);
+    await t.pump();
+    expect(find.byType(EntityCard), findsOneWidget);
+    await load(other, 'Changed');
+    expect(find.byType(EntityCard), findsNothing);
+    expect(client.render, isNull);
+  });
+
   testWidgets(
     'template grid distinguishes errors, empty and populated results',
     (t) async {

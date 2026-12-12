@@ -144,13 +144,15 @@ class HaClient {
   bool get needsReload =>
       invalidated.contains('panels_updated') ||
       invalidated.contains('lovelace_updated');
-  bool get canWrite =>
+  bool get refreshing => !closed && (switching || needsReload);
+  bool get canWrite => supportsControls && !refreshing;
+
+  // Keep the same control layout while a dashboard reload blocks writes.
+  bool get supportsControls =>
       !readOnly &&
       _usable &&
-      !switching &&
       !_closed &&
       !_loading &&
-      !needsReload &&
       !registryPending &&
       userId != null &&
       registry.available &&

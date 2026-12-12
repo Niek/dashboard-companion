@@ -25,6 +25,8 @@ class AutoEntities {
   String? template;
   List<Json>? _rendered;
   bool get ready => template == null || _rendered != null;
+  bool _received = false;
+  bool get waiting => !ready && !_received;
   final _include = <_Include>[];
   final _exclude = <_Rule>[];
   late final _Sort _sort;
@@ -134,8 +136,17 @@ class AutoEntities {
     _sort = _Sort(source['sort']);
   }
 
+  // The template can reference the entire card through variables.config.
+  void retainRender(AutoEntities previous) {
+    if (previous._rendered != null &&
+        jsonEncode(source) == jsonEncode(previous.source)) {
+      _rendered = previous._rendered;
+    }
+  }
+
   /// A failed or partial render must not look like a confirmed empty list.
   void updateTemplate(Object? result) {
+    _received = true;
     _rendered = null;
     try {
       if (result is String) {

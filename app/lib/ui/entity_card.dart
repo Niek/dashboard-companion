@@ -120,6 +120,7 @@ class _EntityCardState extends State<EntityCard> {
   }
 
   Future<void> _send(String service, Json data, {bool confirm = false}) async {
+    if (runner.client.refreshing) return;
     if (confirm && !await _confirm('${pretty(service)} ${card.id}?')) return;
     if (!mounted) return;
     try {
@@ -260,21 +261,23 @@ class _EntityCardState extends State<EntityCard> {
     final p = entity == null
         ? null
         : EntityPresenter(card.id, entity, client.registry, options: opts);
-    final active = runner.canAct(card, width);
     if (widget.sheet && p != null) {
       return MoreInfo(
         client: client,
         presenter: p,
-        canWrite: active,
+        canWrite: runner.canAct(card, width),
         send: _send,
       );
     }
+    final showControls = client.refreshing
+        ? client.supportsControls && !runner.readOnly && !card.readOnly
+        : runner.canAct(card, width);
     final color = p?.color(colors) ?? colors.primary;
     final row = type == 'entities';
     final heading = type == 'heading';
     final badge = type == 'badge';
     final iconToggles =
-        active &&
+        showControls &&
         entity != null &&
         card.tap(icon: true) == Tap.toggle &&
         allowedService(card.id, entity, 'toggle', {});
@@ -359,14 +362,14 @@ class _EntityCardState extends State<EntityCard> {
       content = CoverTile(
         key: ValueKey((card.id, runner)),
         presenter: p!,
-        send: active ? _send : null,
+        send: showControls ? _send : null,
         target: _target,
       );
     } else if (type == 'media-control' && p != null) {
       content = MediaPlayer(
         presenter: p,
         client: client,
-        send: active ? _send : null,
+        send: showControls ? _send : null,
         header: _target(
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -475,7 +478,7 @@ class _EntityCardState extends State<EntityCard> {
         ),
       );
       final features = [
-        if (type == 'tile' && active && p != null)
+        if (type == 'tile' && showControls && p != null)
           for (final (i, f) in objects(opts['features']).indexed)
             TileFeature(
               key: ValueKey((card.id, i, f['type'], runner)),

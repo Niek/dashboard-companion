@@ -62,10 +62,22 @@ class _LovelaceViewState extends State<LovelaceView> {
   @override
   void didUpdateWidget(LovelaceView old) {
     super.didUpdateWidget(old);
-    if (view != old.view || widget.actions != old.actions) _normalize();
+    if (view != old.view ||
+        widget.actions != old.actions ||
+        widget.cached != old.cached) {
+      _normalize(previous: old);
+    }
   }
 
-  void _normalize() {
+  void _normalize({LovelaceView? previous}) {
+    final client = widget.actions.client;
+    // Only carry rendered data across a refresh on the same live connection.
+    final prior = {
+      if (previous != null &&
+          previous.actions.client == client &&
+          !previous.cached)
+        for (final node in generators) node.path: node.auto!,
+    };
     for (final stop in stops) {
       stop();
     }
@@ -77,7 +89,6 @@ class _LovelaceViewState extends State<LovelaceView> {
     sections = normalized.sections;
     header = normalized.header;
     badges = normalized.badges;
-    final client = widget.actions.client;
     for (final node in normalizer.entries) {
       final auto = node.auto;
       if (auto == null) continue;
@@ -85,6 +96,8 @@ class _LovelaceViewState extends State<LovelaceView> {
       stops.add(node.invalidate);
       final template = auto.template;
       if (template != null && !client.closed && !widget.cached) {
+        final last = prior[node.path];
+        if (last != null) auto.retainRender(last);
         stops.add(
           client.watchTemplateResult(template, (result) {
             if (!mounted) return;
@@ -171,7 +184,9 @@ class _LovelaceViewState extends State<LovelaceView> {
   NormalizedCard? _generate(NormalizedCard node) {
     final client = widget.actions.client;
     final auto = node.auto!;
-    if (!auto.available(client.registry) || !auto.ready) return node;
+    if (!auto.available(client.registry)) return node;
+    if (auto.waiting && !client.closed && !widget.cached) return null;
+    if (!auto.ready) return node;
     final child = auto.resolve(client.store, client.registry);
     if (child == null) return null;
     if (child == node.source['else']) return node.children.single;
