@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="18 18 72 72">
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="30" y1="22" x2="78" y2="90">
+      <stop offset="0" stop-color="#15C4F1"/>
+      <stop offset="1" stop-color="#0752C7"/>
+    </linearGradient>
+    <linearGradient id="house" gradientUnits="userSpaceOnUse" x1="54" y1="26" x2="54" y2="77">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#ECFAFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#bg)"/>
+  <path fill="url(#house)" fill-rule="evenodd" d="M29 71V53Q29 50 31.16 47.92L50.39 29.46Q54 26 57.61 29.46L76.84 47.92Q79 50 79 53V71Q79 77 73 77H35Q29 77 29 71Z M58.5 37L56 50.5H64Q69 50.5 69 55.5V58A3.8 3.8 0 1 1 65.4 58V56Q65.4 54.1 63.5 54.1H62L49.5 72L52 58.5H44Q39 58.5 39 53.5V52A3.8 3.8 0 1 1 42.6 52V53Q42.6 54.9 44.5 54.9H46Z"/>
+</svg>
