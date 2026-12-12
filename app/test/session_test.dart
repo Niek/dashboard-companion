@@ -20,6 +20,8 @@ void main() {
   final events = <String, int>{};
   int attempts = 0, refreshes = 0;
   bool missing = false;
+  bool adminOnly = false;
+  String? deniedEvent;
   late Json dashboard;
   late String user;
   late bool dropCall, removed;
@@ -38,6 +40,8 @@ void main() {
     events.clear();
     attempts = refreshes = 0;
     missing = false;
+    adminOnly = false;
+    deniedEvent = null;
     delayed = null;
     user = 'panel';
     dropCall = removed = false;
@@ -86,6 +90,7 @@ void main() {
               'home': {'url_path': 'home', 'component_name': 'home'},
               'lovelace': {
                 'url_path': 'lovelace',
+                'require_admin': adminOnly,
                 'component_name': 'lovelace',
               },
             };
@@ -119,7 +124,9 @@ void main() {
             {
               'type': 'result',
               'id': id,
-              'success': !(missing && c['type'] == 'lovelace/config'),
+              'success':
+                  !(missing && c['type'] == 'lovelace/config') &&
+                  !(deniedEvent != null && c['event_type'] == deniedEvent),
               'result': result,
             },
             if (c['type'] == 'subscribe_entities')
@@ -360,6 +367,134 @@ void main() {
       expect(session.client.canWrite, isFalse);
     },
   );
+
+  test(
+    'restoring Lovelace overlaps config and feed, skipping unused defaults',
+    () async {
+      final ready = Completer<void>();
+      session.onChange = () => ready.complete();
+      dashboard = {
+        'views': [{}],
+      };
+      session.restore(
+        'lovelace',
+        'panel',
+        Dashboard('lovelace', 'cached', dashboard),
+      );
+      await ready.future.timeout(const Duration(seconds: 2));
+      final types = requests.map((r) => r['type']).toList();
+      expect(types, isNot(contains('lovelace/dashboards/list')));
+      expect(types, isNot(contains('frontend/get_user_data')));
+      expect(types, isNot(contains('frontend/get_system_data')));
+      expect(
+        types.indexOf('lovelace/config'),
+        lessThan(types.indexOf('subscribe_entities')),
+      );
+      expect(types.where((t) => t == 'lovelace/config'), hasLength(1));
+      expect(session.dashboard.component, 'lovelace');
+    },
+  );
+
+  test(
+    'returning to a dashboard reuses it but explicit refresh reloads it',
+    () async {
+      dashboard = {
+        'views': [{}],
+      };
+      await session.connect(path: 'lovelace');
+      final original = session.dashboard;
+      await session.select('home');
+      requests.clear();
+      await session.select('lovelace');
+      expect(session.dashboard, same(original));
+      expect(requests, isEmpty);
+      expect(session.client.canWrite, isTrue);
+      dashboard = {
+        'views': [
+          {'title': 'Updated'},
+        ],
+      };
+      await session.select('lovelace');
+      expect(session.dashboard.config, dashboard);
+      expect(requests.map((r) => r['type']), ['lovelace/config', 'get_panels']);
+    },
+  );
+
+  test('an off-screen update evicts only that dashboard', () async {
+    dashboard = {
+      'views': [{}],
+    };
+    await session.connect(path: 'lovelace');
+    await session.select('home');
+    final home = session.dashboard;
+    dashboard = {
+      'views': [
+        {'title': 'Updated'},
+      ],
+    };
+    socket.add(
+      jsonEncode({
+        'id': events['lovelace_updated'],
+        'type': 'event',
+        'event': {
+          'data': {'url_path': null},
+        },
+      }),
+    );
+    // A reply on the same connection fences the event.
+    await session.client.load('lovelace');
+    expect(session.client.needsReload, isFalse);
+    await session.select('lovelace');
+    expect(session.dashboard.config, dashboard);
+    requests.clear();
+    await session.select('home');
+    expect(session.dashboard, same(home));
+    expect(requests, isEmpty);
+  });
+
+  for (final event in ['lovelace_updated', 'panels_updated']) {
+    test('denied $event subscription prevents reuse', () async {
+      deniedEvent = event;
+      dashboard = {
+        'views': [{}],
+      };
+      await session.connect(path: 'lovelace');
+      await session.select('home');
+      missing = true;
+      await session.select('lovelace');
+      expect(session.dashboard.component, 'unavailable');
+      expect(session.client.canWrite, isFalse);
+    });
+  }
+
+  test('panel revocation discards a cached and a speculative config', () async {
+    dashboard = {
+      'views': [{}],
+    };
+    await session.connect(path: 'lovelace');
+    await session.select('home');
+    adminOnly = true;
+    final changed = Completer<void>();
+    session.client.onInvalidated = changed.complete;
+    invalidate('panels_updated');
+    await changed.future.timeout(const Duration(seconds: 2));
+    await session.select('lovelace');
+    expect(session.dashboard.component, 'unavailable');
+    expect(session.dashboard.config, isNull);
+    expect(session.client.canWrite, isFalse);
+  });
+
+  test('obsolete cache hit cannot publish over a second selection', () async {
+    dashboard = {
+      'views': [{}],
+    };
+    await session.connect(path: 'lovelace');
+    await session.select('home');
+    final changes = <String>[];
+    session.onChange = () => changes.add(session.dashboard.path);
+    await Future.wait([session.select('lovelace'), session.select('home')]);
+    expect(changes, ['home']);
+  });
 
   test('late config cannot overwrite a more recent selection', () async {
     await session.connect();

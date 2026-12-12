@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../core/auth/auth.dart';
 import '../core/client/ha_client.dart';
+import '../core/timing.dart';
 
 class AccountChanged extends HaFailure {
   const AccountChanged() : super('Account changed. Sign in again.');
@@ -14,7 +15,8 @@ class Session {
   final Credentials auth;
   final bool readOnly;
   late HaClient client = HaClient(readOnly: readOnly);
-  late Dashboard dashboard;
+  Dashboard? _dashboard;
+  Dashboard get dashboard => _dashboard!;
   HaClient? _pending;
   Timer? _timer;
   bool _cancelled = false;
@@ -26,7 +28,7 @@ class Session {
   void restore(String path, String user, Dashboard preview) {
     _path = path;
     _user = user;
-    dashboard = preview;
+    _dashboard = preview;
     client.close();
     unawaited(_reconnect());
   }
@@ -44,17 +46,21 @@ class Session {
     for (var retry = 0; retry <= 1; retry++) {
       final next = _pending = HaClient(readOnly: readOnly);
       try {
-        final access = await auth.access(force: retry == 1);
+        DashboardTiming.mark('connect');
         if (_cancelled || generation != _generation) {
           throw const HaFailure('Cancelled.');
         }
         final origin = auth.api.origin;
         final result = await next.connect(
           origin,
-          access,
+          auth.access(force: retry == 1),
           allowLocalHttp: origin.startsWith('http:'),
           selected: path,
           recoverMissing: true,
+          knownLovelace:
+              _dashboard?.path == path &&
+              (_dashboard?.component == 'cached' ||
+                  _dashboard?.component == 'lovelace'),
         );
         if (_cancelled || generation != _generation || next.closed) {
           throw const HaFailure('Cancelled.');
@@ -71,7 +77,7 @@ class Session {
         previous.onDisconnect = previous.onReload = null;
         previous.close();
         client = next;
-        dashboard = result;
+        _dashboard = result;
         _path = result.path;
         _user = id;
         _retry = 0;
@@ -80,6 +86,7 @@ class Session {
         final snapshot = next.store;
         next.store = previous.store;
         next.store.replaceWith(snapshot);
+        DashboardTiming.mark('connected');
         if (next.needsReload) _invalidate();
         return;
       } on LoginRejected {
@@ -113,13 +120,20 @@ class Session {
       return;
     }
     final current = client;
+    DashboardTiming.mark('select');
     final result = current.select(path);
-    onChange?.call();
+    final ticket = current.selection;
+    if (current.switching) onChange?.call();
     final selected = await result;
-    if (selected == null || _cancelled || client != current || current.closed) {
+    if (selected == null ||
+        _cancelled ||
+        client != current ||
+        current.closed ||
+        ticket != current.selection) {
       return;
     }
-    dashboard = selected;
+    _dashboard = selected;
+    DashboardTiming.mark('selected');
     onChange?.call();
   }
 

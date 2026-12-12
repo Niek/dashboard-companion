@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/timing.dart';
 import 'ui/login.dart';
 
 void main() {
+  DashboardTiming.mark('main');
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     final notice = await rootBundle.loadString('assets/fonts/MDI-LICENSE');

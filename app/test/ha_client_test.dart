@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -146,6 +147,50 @@ void main() {
     await expectLater(login(selected: 'missing'), throwsA(isA<HaFailure>()));
     expect(client.closed, isTrue);
   });
+  for (final cancel in [false, true]) {
+    test(
+      'upgrade overlaps token refresh and closes without sending auth, cancel=$cancel',
+      () async {
+        final token = Completer<String>();
+        final upgraded = Completer<void>();
+        final done = Completer<void>();
+        final sent = <dynamic>[];
+        server.listen((request) async {
+          final socket = await WebSocketTransformer.upgrade(request);
+          socket.add(jsonEncode(frames.first));
+          upgraded.complete();
+          await socket.forEach(sent.add);
+          done.complete();
+        });
+        final opening = client.connect(
+          origin,
+          token.future,
+          allowLocalHttp: true,
+        );
+        await upgraded.future.timeout(const Duration(seconds: 2));
+        if (cancel) {
+          client.close();
+          token.complete('unused');
+        } else {
+          token.completeError(const LoginRejected());
+        }
+        await expectLater(
+          opening,
+          // The server can finish upgrading before the client reads the
+          // headers. Cancelling during that interval aborts the HTTP request.
+          throwsA(
+            cancel
+                ? anyOf(isA<HttpException>(), isA<HaFailure>())
+                : isA<LoginRejected>(),
+          ),
+        );
+        await done.future.timeout(const Duration(seconds: 2));
+        expect(sent, isEmpty);
+        expect(client.closed, isTrue);
+      },
+    );
+  }
+
   test('invalid token stops before bootstrap', () async {
     serve(reject: true);
     await expectLater(login(), throwsA(isA<HaFailure>()));

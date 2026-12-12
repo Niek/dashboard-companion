@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/client/ha_client.dart';
+import '../core/models/entity.dart';
+import '../core/timing.dart';
 import '../lovelace/action_runner.dart';
 import '../lovelace/auto_dashboard.dart';
-import '../core/models/entity.dart';
 import '../lovelace/card_normalizer.dart';
-import 'lovelace_view.dart';
-import 'icons/mdi.dart';
 import 'entity_card.dart';
+import 'icons/mdi.dart';
+import 'lovelace_view.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -165,6 +166,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _bind() {
+    if (DashboardTiming.enabled) {
+      final dashboard = widget.dashboard;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.dashboard == dashboard) {
+          DashboardTiming.mark(switch (dashboard.component) {
+            'cached' => 'cachedFrame',
+            'home' => 'homeFrame',
+            'lovelace' => 'lovelaceFrame',
+            _ => 'otherFrame',
+          });
+        }
+      });
+    }
     actions = ActionRunner(
       client,
       readOnly: widget.readOnly,

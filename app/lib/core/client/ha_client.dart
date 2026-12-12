@@ -6,6 +6,7 @@ import '../../lovelace/areas_dashboard.dart';
 import '../../state/entity_store.dart';
 import '../../state/registry_store.dart';
 import '../models/entity.dart';
+import '../timing.dart';
 import 'endpoint.dart';
 
 class HaFailure implements Exception {
@@ -63,7 +64,7 @@ class HaClient {
   final _http = UpgradeClient();
   final _pending = <int, Completer<dynamic>>{};
   final _events = <int, void Function(Json)>{};
-  final _ready = Completer<void>();
+  Completer<void>? _authenticating;
   final _snapshot = Completer<void>();
   bool get closed => _closed;
   final metadata = <String, dynamic>{};
@@ -85,6 +86,33 @@ class HaClient {
   Timer? _debounce;
   bool _loading = true;
   String? _path;
+  // Valid only for this socket and only with both invalidation streams.
+  static const _cacheLimit = 5;
+  final _dashboards = <String, Dashboard>{};
+  final _watching = <String>{};
+
+  Future<void> _watch(String name) async {
+    try {
+      await _send(
+        'subscribe_events',
+        args: {'event_type': name},
+        event: (event) => _invalidate(name, event),
+      );
+      _watching.add(name);
+    } catch (_) {
+      // Servers can deny a subscription. Fall back to loading on selection.
+    }
+  }
+
+  void _remember(Dashboard dashboard) {
+    if (_closed || needsReload || !dashboard.supported) return;
+    _dashboards.remove(dashboard.path);
+    if (_dashboards.length >= _cacheLimit) {
+      _dashboards.remove(_dashboards.keys.first);
+    }
+    _dashboards[dashboard.path] = dashboard;
+  }
+
   bool get needsReload =>
       invalidated.contains('panels_updated') ||
       invalidated.contains('lovelace_updated');
@@ -131,31 +159,53 @@ class HaClient {
 
   Future<Dashboard> connect(
     String server,
-    String token, {
+    FutureOr<String> token, {
     bool allowLocalHttp = false,
     String? selected,
     bool recoverMissing = false,
+    bool knownLovelace = false,
   }) async {
     final uri = socketEndpoint(server, allowLocalHttp: allowLocalHttp);
-    if (token.trim().isEmpty) throw const HaFailure('Enter an access token.');
+    if (token is String && token.trim().isEmpty) {
+      throw const HaFailure('Enter an access token.');
+    }
     try {
-      final socket = await WebSocket.connect(
-        uri.toString(),
-        customClient: _http,
-      ).timeout(_timeout);
-      if (_closed) {
-        unawaited(socket.close());
-        throw const HaFailure('Connection cancelled.');
-      }
-      _socket = socket;
-      String? credential = token.trim();
+      // The WebSocket upgrade is anonymous. Authenticate only after both
+      // operations complete. close() also owns a socket staged during refresh.
+      String? credential;
+      await Future.wait<void>([
+        Future<String>.value(token).then((value) {
+          credential = value.trim();
+          DashboardTiming.mark('token');
+        }),
+        WebSocket.connect(
+          uri.toString(),
+          customClient: _http,
+        ).timeout(_timeout).then((socket) {
+          if (_closed) {
+            unawaited(socket.close());
+            throw const HaFailure('Connection cancelled.');
+          }
+          DashboardTiming.mark('socket');
+          _socket = socket;
+        }),
+      ], eagerError: true);
+      if (_closed) throw const HaFailure('Connection cancelled.');
+      if (credential!.isEmpty) throw const HaFailure('Enter an access token.');
+      final socket = _socket!;
+      final ready = _authenticating = Completer<void>();
       socket.listen(
         (frame) {
           try {
+            final measure = DashboardTiming.enabled && !_snapshot.isCompleted;
+            final decode = measure ? (Stopwatch()..start()) : null;
             final decoded = jsonDecode(frame as String);
+            if (measure && frame.length > 10000) {
+              DashboardTiming.mark('json', decode);
+            }
             for (final Json message in decoded is List ? decoded : [decoded]) {
               if (_closed) break;
-              if (!_ready.isCompleted) {
+              if (!ready.isCompleted) {
                 if (message['type'] == 'auth_required' && credential != null) {
                   socket.add(
                     jsonEncode({'type': 'auth', 'access_token': credential}),
@@ -163,7 +213,7 @@ class HaClient {
                   credential = null;
                 } else if (message['type'] == 'auth_ok' && credential == null) {
                   version = message['ha_version'] as String;
-                  _ready.complete();
+                  ready.complete();
                 } else if (message['type'] == 'auth_invalid') {
                   close(const LoginRejected());
                 } else {
@@ -180,7 +230,9 @@ class HaClient {
         onError: (Object _) => close(),
         onDone: () => close(),
       );
-      await _ready.future.timeout(_timeout);
+      await ready.future.timeout(_timeout);
+      _authenticating = null;
+      DashboardTiming.mark('auth');
       _ping = Timer.periodic(const Duration(seconds: 30), (_) async {
         try {
           await _send('ping');
@@ -188,7 +240,7 @@ class HaClient {
           close();
         }
       });
-      return await _bootstrap(selected, recoverMissing);
+      return await _bootstrap(selected, recoverMissing, knownLovelace);
     } catch (_) {
       close();
       rethrow;
@@ -224,7 +276,14 @@ class HaClient {
     if (event != null) _events[id] = event;
     try {
       _socket!.add(jsonEncode({'id': id, 'type': type, ...args}));
-      return await pending.future.timeout(_timeout);
+      final watch = DashboardTiming.enabled ? (Stopwatch()..start()) : null;
+      final result = await pending.future.timeout(_timeout);
+      if (DashboardTiming.enabled &&
+          type != 'subscribe_events' &&
+          type != 'ping') {
+        DashboardTiming.mark(type, watch);
+      }
+      return result;
     } on TimeoutException {
       if (type == 'call_service') close();
       rethrow;
@@ -295,7 +354,11 @@ class HaClient {
       'subscribe_entities',
       event: (event) {
         final first = !_snapshot.isCompleted;
+        final watch = DashboardTiming.enabled && first
+            ? (Stopwatch()..start())
+            : null;
         store.apply(event, snapshot: first);
+        if (first) DashboardTiming.mark('snapshot', watch);
         events++;
         if (first) _snapshot.complete();
       },
@@ -310,12 +373,15 @@ class HaClient {
   }
 
   void _invalidate(String name, Json event) {
+    final data = event['data'];
     if (name == 'lovelace_updated' &&
-        _path != null &&
-        event['data'] is Json &&
-        (event['data'] as Json).containsKey('url_path') &&
-        (event['data']['url_path'] ?? 'lovelace') != _path) {
-      return;
+        data is Json &&
+        data.containsKey('url_path')) {
+      final path = data['url_path'] ?? 'lovelace';
+      _dashboards.remove(path);
+      if (_path != null && path != _path) return;
+    } else if (name == 'panels_updated' || name == 'lovelace_updated') {
+      _dashboards.clear();
     }
     if (invalidated.add(name)) onInvalidated?.call();
     if (needsReload) onReload?.call();
@@ -344,7 +410,11 @@ class HaClient {
     }
   }
 
-  Future<Dashboard> _bootstrap(String? selected, bool recoverMissing) async {
+  Future<Dashboard> _bootstrap(
+    String? selected,
+    bool recoverMissing,
+    bool knownLovelace,
+  ) async {
     unawaited(
       _optional(
         'supported_features',
@@ -358,19 +428,15 @@ class HaClient {
       'panels_updated',
       ...registryCommands.keys,
     ]) {
-      unawaited(
-        _optional(
-          'subscribe_events',
-          args: {'event_type': name},
-          event: (event) => _invalidate(name, event),
-        ),
-      );
+      unawaited(_watch(name));
     }
-    unawaited(_read('lovelace/dashboards/list'));
+    final config = knownLovelace && selected != null ? _config(selected) : null;
     final results = await Future.wait<dynamic>([
       _send('get_panels'),
-      _optional('frontend/get_user_data', args: {'key': 'core'}),
-      _optional('frontend/get_system_data', args: {'key': 'core'}),
+      if (selected == null) ...[
+        _optional('frontend/get_user_data', args: {'key': 'core'}),
+        _optional('frontend/get_system_data', args: {'key': 'core'}),
+      ],
       _subscribe(),
       for (final type in [
         'auth/current_user',
@@ -390,13 +456,14 @@ class HaClient {
     _path = path;
     Dashboard dashboard;
     try {
-      dashboard = await load(path);
+      dashboard = await _load(path, config);
     } on HaFailure {
       if (!recoverMissing || _closed) rethrow;
       panels = await _send('get_panels') as Json;
       dashboard = Dashboard(path, 'unavailable', null);
     }
     if (_closed) throw const HaFailure('Connection interrupted.');
+    _remember(dashboard);
     _usable = dashboard.supported;
     _loading = false;
     if (registryPending) _schedule();
@@ -419,28 +486,55 @@ class HaClient {
   /// fetch cannot publish a panel list, change the route or enable writes.
   Future<Dashboard?> select(String path) async {
     final ticket = ++_selection;
-    switching = true;
+    // A repeat selection is an explicit refresh, including automatic reloads.
+    final canReuse =
+        path != _path &&
+        !switching &&
+        !needsReload &&
+        _watching.contains('panels_updated') &&
+        _watching.contains('lovelace_updated') &&
+        accessible(path);
+    final cached = canReuse ? _dashboards[path] : null;
     _path = path;
+    if (cached != null) {
+      DashboardTiming.mark('cacheHit');
+      _remember(cached);
+      _usable = true;
+      return cached;
+    }
+    switching = true;
+    _dashboards.remove(path);
     bool obsolete() => closed || ticket != _selection;
     try {
       do {
         invalidated.remove('lovelace_updated');
         invalidated.remove('panels_updated');
+        final config =
+            accessible(path) && panels[path]['component_name'] == 'lovelace'
+            ? _config(path)
+            : null;
         final fresh = await _send('get_panels') as Json;
         if (obsolete()) return null;
         panels = fresh;
+        _dashboards.removeWhere(
+          (key, value) =>
+              !accessible(key) ||
+              panels[key]['component_name'] != value.component,
+        );
         Dashboard next;
         try {
-          next = await load(path);
+          next = await _load(path, config);
         } on HaFailure {
           if (obsolete()) return null;
           final refreshed = await _send('get_panels') as Json;
           if (obsolete()) return null;
           panels = refreshed;
+          _dashboards.clear();
           next = Dashboard(path, 'unavailable', null);
         }
         if (obsolete()) return null;
         if (!needsReload) {
+          _remember(next);
           _usable = next.supported;
           return next;
         }
@@ -454,7 +548,15 @@ class HaClient {
     }
   }
 
-  Future<Dashboard> load(String path) async {
+  Future<Dashboard> load(String path) => _load(path, null);
+
+  // Speculative replies never publish until fresh panel access is verified.
+  Future<dynamic> _config(String path) => _optional(
+    'lovelace/config',
+    args: {'url_path': path == 'lovelace' ? null : path, 'force': false},
+  );
+
+  Future<Dashboard> _load(String path, Future<dynamic>? pending) async {
     final panel = panels[path];
     if (panel == null ||
         panel['url_path'] != path ||
@@ -464,10 +566,7 @@ class HaClient {
     }
     final component = panel['component_name'] as String;
     if (component != 'lovelace') return Dashboard(path, component, null);
-    final config = await _send(
-      'lovelace/config',
-      args: {'url_path': path == 'lovelace' ? null : path, 'force': false},
-    );
+    final config = await (pending ?? _config(path));
     if (config is! Json ||
         (config['views'] is! List && config['strategy'] is! Json)) {
       throw const HaFailure('Invalid Lovelace configuration.');
@@ -478,12 +577,14 @@ class HaClient {
   void close([HaFailure failure = const HaFailure('Connection closed.')]) {
     if (_closed) return;
     _closed = true;
+    _dashboards.clear();
     _ping?.cancel();
     _debounce?.cancel();
     if (!_snapshot.isCompleted) _snapshot.complete();
     _http.close(force: true);
     unawaited(_socket?.close());
-    if (_socket != null && !_ready.isCompleted) _ready.completeError(failure);
+    final ready = _authenticating;
+    if (ready != null && !ready.isCompleted) ready.completeError(failure);
     for (final pending in _pending.values) {
       pending.completeError(failure);
     }

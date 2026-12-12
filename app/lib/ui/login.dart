@@ -8,8 +8,9 @@ import '../core/auth/vault.dart';
 import '../core/client/ha_client.dart';
 import '../core/discovery/discovery.dart';
 import '../core/models/entity.dart';
-import '../state/session.dart';
+import '../core/timing.dart';
 import '../state/layout_cache.dart';
+import '../state/session.dart';
 import 'feed.dart';
 import 'home.dart';
 
@@ -52,6 +53,7 @@ class _LoginState extends State<Login> {
   Future<void> _restore() async {
     try {
       saved = await vault.read();
+      DashboardTiming.mark('vault');
       storageError = false;
       error = null;
     } catch (_) {
