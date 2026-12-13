@@ -13,11 +13,13 @@ class MediaPlayer extends StatelessWidget {
     required this.client,
     required this.send,
     this.header,
+    this.imageCache,
   });
   final EntityPresenter presenter;
   final HaClient client;
   final Send? send;
   final Widget? header;
+  final DashboardImageCache? imageCache;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +68,7 @@ class MediaPlayer extends StatelessWidget {
                             client: client,
                             source: entityImage(p),
                             artwork: true,
+                            cache: imageCache,
                           ),
                         ),
                       ),

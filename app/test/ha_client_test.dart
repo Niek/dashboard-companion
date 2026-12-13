@@ -195,6 +195,7 @@ void main() {
         '$origin/api/camera_proxy/camera.door?token=short',
       ]) {
         expect(await client.loadImage(source), [1, 2, 3]);
+        expect(client.canReuseImage(source), isTrue);
       }
       expect(urls, [
         '/local/logo.png',
@@ -212,7 +213,16 @@ void main() {
             .single['media_content_id'],
         'media-source://image_upload/photo',
       );
+      const proxy = '/api/camera_proxy/camera.door';
+      client.registry.entities['camera.door'] = {'hb': true};
+      expect(client.canReuseImage(proxy), isFalse);
+      client.registry.entities.clear();
+      client.store.apply({
+        'r': ['camera.door'],
+      });
+      expect(client.canReuseImage(proxy), isFalse);
       client.close();
+      expect(client.canReuseImage('/local/logo.png'), isFalse);
       await expectLater(
         client.loadImage('/local/logo.png'),
         throwsA(isA<HaFailure>()),

@@ -42,6 +42,17 @@ class DashboardImages {
     return uri;
   }
 
+  // Recheck permissions before reusing an already fetched still.
+  bool canReuse(String source) {
+    if (source.startsWith('media-source://')) return true;
+    try {
+      _checked(source);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
   Future<Uint8List> load(String source) async {
     if (source.startsWith('media-source://')) {
       source = await resolve(source);

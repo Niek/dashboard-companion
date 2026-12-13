@@ -129,6 +129,8 @@ Section changes took less time to build and more time to rasterise. Scrolling va
 
 Seven 220-point picture cards loaded a synthetic 1920 × 1080 PNG. Decoded pixel storage fell from 24.61 to 2.91 MiB, estimated from the actual image dimensions at four bytes per pixel. The test PNG was 18,844 bytes. The shared 24 MiB allowance covers estimated pixels and encoded originals retained for zoom. Large originals can reduce the savings. Near the limit the app reduces resolution and zoom can fall back to the preview of the same frame. Network buffers, temporary decoder allocations and GPU overhead are outside this estimate. Total process memory was not measured.
 
+In the Mac widget test, scrolling a camera card out of the list and back four times took five image requests on build 11. With the cache, Sections and Masonry each made one request and restored the decoded picture on the first frame of all four returns. The test simulates a 500 ms response delay. Up to 32 off-screen pictures share the same 24 MiB allowance. The oldest go first when visible cards need space, and memory pressure clears all off-screen entries.
+
 ## Inspect dashboards
 
 ### From JSON files

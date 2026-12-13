@@ -77,6 +77,12 @@ class HaClient {
     return result[media ? 'url' : 'path'] as String;
   }
 
+  bool canReuseImage(String source) =>
+      !closed &&
+      !refreshing &&
+      !registryPending &&
+      _images?.canReuse(source) == true;
+
   Future<Uint8List> loadImage(String source) async {
     final images = _images;
     if (closed || images == null || switching || needsReload) {

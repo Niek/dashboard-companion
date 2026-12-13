@@ -15,10 +15,15 @@ import 'lovelace_test.dart' show mount, panel, state;
 class _Pictures extends TestClient {
   late Uint8List data;
   int requests = 0;
+  Duration delay = Duration.zero;
+
+  @override
+  bool canReuseImage(String source) => !closed && !refreshing;
 
   @override
   Future<Uint8List> loadImage(String source) async {
     requests++;
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     return data;
   }
 }
@@ -45,6 +50,134 @@ Future<void> _wait(WidgetTester t, bool Function() ready) async {
 }
 
 void main() {
+  for (final layout in ['sections', 'masonry']) {
+    testWidgets(
+      '$layout restores a camera on the first frame of four scroll returns',
+      (t) async {
+        final client = _Pictures()
+          ..data = (await t.runAsync(_png))!
+          ..delay = const Duration(milliseconds: 500);
+        addTearDown(client.close);
+        client.store.apply({
+          'a': {'camera.door': state('idle', 'Door')},
+        });
+        final cards = [
+          {'type': 'picture-entity', 'entity': 'camera.door'},
+          for (var i = 0; i < 70; i++)
+            {
+              'type': 'tile',
+              'entity': 'light.desk',
+              'name': 'Lamp $i',
+              'grid_options': {'columns': 12},
+            },
+        ];
+        await mount(t, client, {
+          'views': [
+            {
+              'type': layout,
+              if (layout == 'sections')
+                'sections': [
+                  {'cards': cards},
+                ]
+              else
+                'cards': cards,
+            },
+          ],
+        }, size: const Size(480, 800));
+        final position = t
+            .state<ScrollableState>(find.byType(Scrollable).last)
+            .position;
+        final raw = find.byType(RawImage);
+        Future<ui.Image> receive() async {
+          await t.pump(client.delay);
+          await _wait(t, () => raw.evaluate().isNotEmpty);
+          return t.widget<RawImage>(raw).image!;
+        }
+
+        final initial = await receive();
+        for (var i = 0; i < 4; i++) {
+          position.jumpTo(1800);
+          await t.pumpAndSettle();
+          expect(
+            find.byType(DashboardImage, skipOffstage: false),
+            findsNothing,
+          );
+          position.jumpTo(0);
+          await t.pump();
+          expect(t.widget<RawImage>(raw).image, same(initial));
+          expect(client.requests, 1);
+        }
+        await t.tap(find.byTooltip('Refresh snapshot'));
+        expect(client.requests, 2);
+        final refreshed = await receive();
+        expect(refreshed, isNot(same(initial)));
+        position.jumpTo(1800);
+        await t.pumpAndSettle();
+        t.binding.handleMemoryPressure();
+        position.jumpTo(0);
+        await t.pump();
+        expect(client.requests, 3);
+        // Return before the replacement download has finished.
+        position.jumpTo(1800);
+        await t.pump();
+        expect(find.byType(DashboardImage, skipOffstage: false), findsNothing);
+        position.jumpTo(0);
+        await t.pump();
+        expect(client.requests, 3);
+        final last = await receive();
+        position.jumpTo(1800);
+        await t.pumpAndSettle();
+        expect(last.debugDisposed, isFalse);
+        client.close();
+        await t.pumpAndSettle();
+        expect(last.debugDisposed, isTrue);
+      },
+    );
+  }
+
+  testWidgets(
+    'evict old stills before downscaling, isolate revisions and dispose the cache',
+    (t) async {
+      final client = _Pictures()..data = (await t.runAsync(_png))!;
+      addTearDown(client.close);
+      final cache = DashboardImageCache(client);
+      addTearDown(cache.dispose);
+      t.view.physicalSize = const Size(1280, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final raw = find.byType(RawImage);
+      Future<void> show(int index, {int revision = 0, bool hit = false}) async {
+        final before = client.requests;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DashboardImage(
+                client: client,
+                cache: cache,
+                source: '/local/$index.png',
+                revision: revision,
+              ),
+            ),
+          ),
+        );
+        expect(client.requests, before + (hit ? 0 : 1));
+        if (!hit) await _wait(t, () => raw.evaluate().isNotEmpty);
+        expect(t.widget<RawImage>(raw).image!.width, 1280);
+        await t.pumpWidget(const SizedBox());
+      }
+
+      for (var i = 0; i < 8; i++) {
+        await show(i);
+      }
+      await show(7, hit: true);
+      await show(0);
+      await show(7, revision: 1);
+      cache.dispose();
+      await show(7, revision: 1);
+    },
+  );
+
   testWidgets('physical preview width and larger zoom from one camera frame', (
     t,
   ) async {

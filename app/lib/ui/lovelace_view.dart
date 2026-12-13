@@ -9,6 +9,7 @@ import '../lovelace/card_normalizer.dart';
 import '../lovelace/visibility.dart';
 import '../state/registry_store.dart';
 import 'dashboard_density.dart';
+import 'dashboard_image.dart';
 import 'entity_card.dart';
 import 'markdown_card.dart';
 
@@ -42,7 +43,13 @@ class LovelaceView extends StatefulWidget {
   State<LovelaceView> createState() => _LovelaceViewState();
 }
 
-class _LovelaceViewState extends State<LovelaceView> {
+class _LovelaceViewState extends State<LovelaceView>
+    with WidgetsBindingObserver {
+  DashboardImageCache? _images;
+
+  @override
+  void didHaveMemoryPressure() => _images?.clear();
+
   final stops = <VoidCallback>[];
   final generators = <NormalizedCard>[];
   // Stable keyed builders let the sliver move unaffected rows without rebuilding
@@ -63,6 +70,7 @@ class _LovelaceViewState extends State<LovelaceView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _normalize();
   }
 
@@ -86,6 +94,8 @@ class _LovelaceViewState extends State<LovelaceView> {
 
   void _normalize({LovelaceView? previous}) {
     final client = widget.actions.client;
+    _images?.dispose();
+    _images = null;
     // Only carry rendered data across a refresh on the same live connection.
     final prior = {
       if (previous != null &&
@@ -188,6 +198,8 @@ class _LovelaceViewState extends State<LovelaceView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _images?.dispose();
     for (final stop in stops) {
       stop();
     }
@@ -198,6 +210,7 @@ class _LovelaceViewState extends State<LovelaceView> {
     key: ValueKey(spec.id),
     spec: spec,
     tileWidth: tileWidth,
+    imageCache: _images,
     actions: widget.actions,
     revision: widget.revision,
   );
@@ -621,6 +634,11 @@ class _LovelaceViewState extends State<LovelaceView> {
   @override
   Widget build(BuildContext context) {
     final client = widget.actions.client;
+    if (registry != client.registry || client.closed) {
+      _images?.dispose();
+      _images = null;
+    }
+    if (!client.closed) _images ??= DashboardImageCache(client);
     if (registry != client.registry) {
       for (final node in generators) {
         node.invalidate();

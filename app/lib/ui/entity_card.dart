@@ -24,12 +24,14 @@ class EntityCard extends StatefulWidget {
     required this.actions,
     required this.revision,
     this.tileWidth,
+    this.imageCache,
     this.sheet = false,
   });
   final CardSpec spec;
   final ActionRunner actions;
   final Listenable revision;
   final double? tileWidth;
+  final DashboardImageCache? imageCache;
   final bool sheet;
   @override
   State<EntityCard> createState() => _EntityCardState();
@@ -445,6 +447,7 @@ class _EntityCardState extends State<EntityCard> {
       );
     } else if (type == 'media-control' && p != null) {
       content = MediaPlayer(
+        imageCache: widget.imageCache,
         presenter: p,
         client: client,
         send: showControls ? _send : null,
@@ -479,6 +482,7 @@ class _EntityCardState extends State<EntityCard> {
           children: [
             if (source.isNotEmpty)
               DashboardImage(
+                cache: widget.imageCache,
                 client: client,
                 source: source,
                 revision: target?.domain == 'image' ? target?.state : null,

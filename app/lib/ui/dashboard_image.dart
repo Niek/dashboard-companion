@@ -22,6 +22,70 @@ String entityImage(EntityPresenter p) {
   };
 }
 
+/// Off-screen stills share the same reservation as visible cards. Transfer
+/// ownership on scroll instead of retaining the entire row and its listeners.
+class DashboardImageCache {
+  DashboardImageCache(this._client);
+  final HaClient _client;
+  final _pending = <(String, Object?), Future<Uint8List>>{};
+  bool _disposed = false;
+  // One eviction order across views, including while switching dashboards.
+  // Cap the number of entries too, since very small icons cost few pixels.
+  static final _idle = <(DashboardImageCache, String, Object?, bool), _Still>{};
+
+  void clear() {
+    _idle.removeWhere((key, still) {
+      if (key.$1 != this) return false;
+      still.release();
+      return true;
+    });
+  }
+
+  void dispose() {
+    _disposed = true;
+    _pending.clear();
+    clear();
+  }
+
+  static void _evictOldest() => _idle.remove(_idle.keys.first)!.release();
+
+  bool _eligible(DashboardImage card) =>
+      !_disposed &&
+      card.client == _client &&
+      _client.canReuseImage(card.source);
+
+  // A row can be rebuilt while its first download is still in flight.
+  Future<Uint8List> _fetch(DashboardImage card) {
+    if (!_eligible(card)) return card.client.loadImage(card.source);
+    final key = (card.source, card.revision);
+    return _pending.putIfAbsent(
+      key,
+      () => _client.loadImage(card.source).whenComplete(() {
+        _pending.remove(key);
+      }),
+    );
+  }
+
+  _Still? _take(DashboardImage card) {
+    final key = (this, card.source, card.revision, card.artwork);
+    final still = _idle.remove(key);
+    if (still == null || _eligible(card)) return still;
+    still.release();
+    return null;
+  }
+
+  void _keep(DashboardImage card, _Still still) {
+    if (!_eligible(card)) {
+      still.release();
+      return;
+    }
+    final key = (this, card.source, card.revision, card.artwork);
+    _idle.remove(key)?.release();
+    _idle[key] = still;
+    if (_idle.length > 32) _evictOldest();
+  }
+}
+
 /// Share a budget across mounted cards, artwork, decodes in progress and zoom.
 /// Count RGBA pixels and any encoded data kept for zoom, not network buffers
 /// or the platform decoder's temporary allocations.
@@ -61,6 +125,14 @@ class _Still {
               max<int>(1, (w * factor).round()) *
               max<int>(1, (h * factor).round()) *
               4;
+          // Reclaim off-screen pictures before reducing visible resolution.
+          final extra = artwork || zoom
+              ? 0
+              : min(bytes.length, size(full) - size(scale));
+          final needed = (size(scale) + extra) * (zoom ? 1 : 2);
+          while (_free < needed && DashboardImageCache._idle.isNotEmpty) {
+            DashboardImageCache._evictOldest();
+          }
           // Leave headroom for other cards. Under pressure prefer a smaller
           // still to evicting a visible image or fetching a new camera frame.
           final allowance = zoom ? _free : _free ~/ 2;
@@ -107,6 +179,7 @@ class DashboardImage extends StatefulWidget {
     required this.client,
     required this.source,
     this.revision,
+    this.cache,
     this.artwork = false,
     this.snapshot = false,
     this.tapToZoom = true,
@@ -116,6 +189,7 @@ class DashboardImage extends StatefulWidget {
   final HaClient client;
   final String source;
   final Object? revision;
+  final DashboardImageCache? cache;
   final bool artwork, tapToZoom, snapshot;
   final BoxFit fit;
 
@@ -131,7 +205,8 @@ class _DashboardImageState extends State<DashboardImage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    still = widget.cache?._take(widget);
+    if (still == null) _load();
   }
 
   @override
@@ -152,7 +227,9 @@ class _DashboardImageState extends State<DashboardImage> {
     failed = widget.source.isEmpty || dynamicValue(widget.source);
     if (failed) return;
     try {
-      final bytes = await widget.client.loadImage(widget.source);
+      final bytes =
+          await (widget.cache?._fetch(widget) ??
+              widget.client.loadImage(widget.source));
       if (!mounted || ticket != generation) return;
       // The asynchronous response arrives after the card's first layout.
       final width = (context.size!.width * View.of(context).devicePixelRatio)
@@ -174,7 +251,13 @@ class _DashboardImageState extends State<DashboardImage> {
 
   @override
   void dispose() {
-    still?.release();
+    final current = still;
+    final cache = widget.cache;
+    if (current != null && cache != null) {
+      cache._keep(widget, current);
+    } else {
+      current?.release();
+    }
     super.dispose();
   }
 
