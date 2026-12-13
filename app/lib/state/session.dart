@@ -17,7 +17,8 @@ class Session {
   late HaClient client = HaClient(readOnly: readOnly);
   Dashboard? _dashboard;
   Dashboard get dashboard => _dashboard!;
-  HaClient? _pending;
+  final _pending = <HaClient>{};
+  Credentials? _local;
   Timer? _timer;
   bool _cancelled = false;
   int _generation = 0, _retry = 0;
@@ -37,28 +38,95 @@ class Session {
     _cancelled = true;
     _generation++;
     _timer?.cancel();
-    _pending?.close();
+    _cancelPending();
+    _local?.api.close();
     client.close();
+  }
+
+  void _cancelPending() {
+    for (final attempt in _pending) {
+      attempt.close();
+    }
+    _pending.clear();
+  }
+
+  /// HTTPS never waits for the LAN check. Finish on the first successful
+  /// authentication, and bootstrap exactly one feed. If neither succeeds,
+  /// only the primary server can invalidate the saved account.
+  Future<HaClient> _race(int generation, bool refresh) {
+    final winner = Completer<HaClient>();
+    final route = auth.local;
+    var left = route == null ? 1 : 2;
+    Object primaryError = const HaFailure('Cancelled.');
+
+    Future<void> attempt(bool local) async {
+      final next = HaClient(readOnly: readOnly);
+      _pending.add(next);
+      try {
+        var credentials = auth;
+        if (local) {
+          if (!await route!.matches() || next.closed || winner.isCompleted) {
+            return;
+          }
+          credentials = _local ??= Credentials(
+            AuthApi(route.origin, allowLocalHttp: route.cleartext),
+            auth.secret,
+            refreshable: auth.refreshable,
+          );
+        }
+        if (_cancelled || generation != _generation) return;
+        final origin = credentials.api.origin;
+        await next.authenticate(
+          origin,
+          credentials.access(force: refresh),
+          allowLocalHttp: origin.startsWith('http:'),
+        );
+        if (next.closed ||
+            _cancelled ||
+            generation != _generation ||
+            winner.isCompleted) {
+          return;
+        }
+        _pending.remove(next);
+        _cancelPending();
+        if (local) {
+          auth.cancelRefresh();
+        } else {
+          _local?.cancelRefresh();
+        }
+        winner.complete(next);
+        return;
+      } catch (error) {
+        if (!local) primaryError = error;
+      } finally {
+        if (_pending.remove(next)) next.close();
+        if (--left == 0 && !winner.isCompleted) {
+          winner.completeError(primaryError);
+        }
+      }
+    }
+
+    unawaited(attempt(false));
+    if (route != null) unawaited(attempt(true));
+    return winner.future;
   }
 
   Future<void> connect({String? path, String? expectedUser}) async {
     final generation = ++_generation;
+    _cancelPending();
     for (var retry = 0; retry <= 1; retry++) {
-      final next = _pending = HaClient(readOnly: readOnly);
+      HaClient? next;
       try {
         DashboardTiming.mark('connect');
-        if (_cancelled || generation != _generation) {
+        next = await _race(generation, retry == 1);
+        if (_cancelled || generation != _generation || next.closed) {
           throw const HaFailure('Cancelled.');
         }
-        final origin = auth.api.origin;
-        final result = await next.connect(
-          origin,
-          auth.access(force: retry == 1),
-          allowLocalHttp: origin.startsWith('http:'),
-          selected: path,
-          recoverMissing: true,
-          knownLovelace:
-              _dashboard?.path == path &&
+        _pending.add(next);
+        final result = await next.loadDashboard(
+          path,
+          true,
+          _dashboard?.path == path &&
               (_dashboard?.component == 'cached' ||
                   _dashboard?.component == 'lovelace'),
         );
@@ -72,7 +140,7 @@ class Session {
         if (expectedUser != null && id != expectedUser) {
           throw const AccountChanged();
         }
-        _pending = null;
+        _pending.remove(next);
         final previous = client;
         previous.onDisconnect = previous.onReload = null;
         previous.close();
@@ -90,17 +158,47 @@ class Session {
         if (next.needsReload) _invalidate();
         return;
       } on LoginRejected {
-        next.close();
+        next?.close();
         if (_cancelled || generation != _generation) rethrow;
         if (!auth.refreshable || retry != 0) {
           client.close();
           rethrow;
         }
       } catch (_) {
-        next.close();
+        next?.close();
         if (generation == _generation) client.close();
         rethrow;
+      } finally {
+        _pending.remove(next);
       }
+    }
+  }
+
+  bool _checking = false;
+
+  /// A suspended TCP socket can look open long after the network dropped it.
+  Future<void> resume() async {
+    if (_checking || _cancelled || _dashboard == null || _pending.isNotEmpty) {
+      return;
+    }
+    _checking = true;
+    final current = client;
+    try {
+      if (!current.closed) {
+        try {
+          await current.checkConnection();
+          return;
+        } catch (_) {
+          if (_cancelled || current != client) return;
+          current.close();
+        }
+      }
+      if (_pending.isEmpty) {
+        _timer?.cancel();
+        await _reconnect();
+      }
+    } finally {
+      _checking = false;
     }
   }
 
@@ -115,7 +213,7 @@ class Session {
     _timer?.cancel();
     _path = path;
     if (client.closed) {
-      _pending?.close();
+      _cancelPending();
       await _reconnect();
       return;
     }

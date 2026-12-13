@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/auth/auth.dart';
+import '../core/auth/local_route.dart';
 import '../core/auth/vault.dart';
 import '../core/client/ha_client.dart';
 import '../core/discovery/discovery.dart';
@@ -23,7 +24,7 @@ class Login extends StatefulWidget {
   State<Login> createState() => _LoginState();
 }
 
-class _LoginState extends State<Login> {
+class _LoginState extends State<Login> with WidgetsBindingObserver {
   late final vault = widget.vault ?? Vault();
   final server = TextEditingController();
   final token = TextEditingController();
@@ -47,6 +48,7 @@ class _LoginState extends State<Login> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restore();
   }
 
@@ -121,6 +123,7 @@ class _LoginState extends State<Login> {
     _stopDiscovery();
     _clearFields();
     token.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     server.dispose();
     session?.close();
     api?.close();
@@ -244,16 +247,59 @@ class _LoginState extends State<Login> {
     };
   }
 
+  Future<bool> _allowLocal(String origin) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Also use the local address?'),
+          content: Text(
+            'Home Assistant is available at $origin. Only allow HTTP on a trusted network. Tokens, states and commands can be read in transit.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('HTTPS only'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Allow HTTP'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
   Future<void> _open(Credentials credentials) async {
     session?.close();
     final pending = session = Session(credentials, readOnly);
     await pending.connect(path: saved?.path, expectedUser: saved?.user);
+    if (!mounted) return;
+    if (saved == null && credentials.api.origin.startsWith('https:')) {
+      final config = pending.client.metadata['get_config'];
+      if (config is Json) {
+        final route = await LocalRoute.lookup(
+          credentials.api.origin,
+          config,
+          discovery,
+        );
+        if (!mounted) return;
+        if (route != null &&
+            (!route.cleartext || await _allowLocal(route.origin))) {
+          credentials.local = route;
+        }
+      }
+    }
     if (!mounted) return;
     _observe(pending);
     await _save(pending);
     if (pending.client.closed && mounted) {
       unawaited(pending.select(pending.dashboard.path));
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(session?.resume());
   }
 
   Future<void> _logout() async {

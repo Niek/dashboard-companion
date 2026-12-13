@@ -1,4 +1,5 @@
 .DS_Store
+/.codex-attachments/
 .env
 .env.*
 /private/

@@ -201,6 +201,29 @@ class HaClient {
     bool recoverMissing = false,
     bool knownLovelace = false,
   }) async {
+    await authenticate(server, token, allowLocalHttp: allowLocalHttp);
+    return loadDashboard(selected, recoverMissing, knownLovelace);
+  }
+
+  /// Only the winning authenticated socket may subscribe or fetch a dashboard.
+  Future<Dashboard> loadDashboard(
+    String? selected,
+    bool recoverMissing,
+    bool knownLovelace,
+  ) async {
+    try {
+      return await _bootstrap(selected, recoverMissing, knownLovelace);
+    } catch (_) {
+      close();
+      rethrow;
+    }
+  }
+
+  Future<void> authenticate(
+    String server,
+    FutureOr<String> token, {
+    bool allowLocalHttp = false,
+  }) async {
     final uri = socketEndpoint(server, allowLocalHttp: allowLocalHttp);
     if (token is String && token.trim().isEmpty) {
       throw const HaFailure('Enter an access token.');
@@ -281,11 +304,14 @@ class HaClient {
           close();
         }
       });
-      return await _bootstrap(selected, recoverMissing, knownLovelace);
     } catch (_) {
       close();
       rethrow;
     }
+  }
+
+  Future<void> checkConnection() async {
+    await _send('ping').timeout(const Duration(seconds: 2));
   }
 
   void _receive(Json message) {

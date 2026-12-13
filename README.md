@@ -4,8 +4,13 @@
 </h1>
 
 <p align="center">
-  A native Home Assistant app for phones and wall panels.<br>
-  Browse your home by floor and area or open an existing Lovelace dashboard.
+  Fast, native Home Assistant dashboards for phones, tablets and wall panels.<br>
+  Open your existing Lovelace dashboard or browse your home by floor and area.
+</p>
+
+<p align="center">
+  <strong>Live tiles in 3.15 seconds</strong> on a Shelly wall panel, compared with 17.86 seconds in Home Assistant Companion.<br>
+  <a href="benchmark.md">See the wall panel benchmarks</a>
 </p>
 
 <p align="center">
@@ -19,6 +24,17 @@
   <img src="docs/screenshots/lovelace.png" width="320" alt="Living room dashboard in dark mode with sliders for ceiling light brightness and garden blinds">
 </p>
 
+## How fast is it on a wall panel?
+
+On a Shelly Jenna running Android 11, Dashboard Companion took **82% less time** to show six lighting tiles with live values after a cold start. The median wait was **14.7 seconds shorter**.
+
+| Switching tabs | Dashboard Companion | Home Assistant Companion |
+|:--|--:|--:|
+| Lights → covers | **315 ms** | 1,364 ms |
+| Covers → lights | **214 ms** | 974 ms |
+
+These are medians from five rounds on the same seven-tab dashboard. Dashboard Companion used a mix of local and public connections. Home Assistant Companion used public HTTPS throughout. [See the full results and test setup](benchmark.md).
+
 ## Get started
 
 **Setting up a shared screen?** Use a dedicated non-admin account. For a display-only panel, turn on **Read-only mode** before connecting. The app has no kiosk lock.
@@ -29,8 +45,17 @@
 
 Use HTTPS whenever possible. HTTP requires explicit permission for a local IP address and exposes credentials and device states to anyone on the network.
 
+### Use local and public addresses together
+
+With both addresses saved, the app tries them in parallel whenever it starts or reconnects. The first connection to authenticate loads your dashboard. Away from home, you can connect over HTTPS without waiting for the local address to time out.
+
+Sign in at home using your public **HTTPS** address. If you already have a single address saved, sign out and sign in again. The app looks up the local address automatically. No Wi-Fi name or location permission is needed.
+
+If the app finds a local HTTP address, check it before choosing **Allow HTTP**. The app checks the server's advertised public address and instance ID before sending credentials over HTTP. Discovery can be spoofed, so only allow HTTP on trusted networks. Choose **HTTPS only** to keep the connection encrypted.
+
 ## Using the dashboard
 
+- **Wake the screen.** The app checks the connection when it returns to the foreground. It keeps a healthy connection and reconnects automatically if the feed is offline or unresponsive. Controls stay disabled while the dashboard is offline.
 - **View or control a device.** Tap a tile for details or tap its icon to toggle a supported device. Lovelace cards can override these gestures.
 - **View an image.** Tap a picture or its full-screen icon, then pinch to zoom and drag to pan. A configured tap action takes precedence. Open a camera or image tile in Home to see its picture. Scrolling back can show the same camera snapshot from memory. Use the refresh button to get a new still.
 - **Check the weather.** The `weather-forecast` card shows current conditions and up to five forecast periods. Set `forecast_type` to `daily`, `hourly` or `twice_daily`. Use `show_current: false` or `show_forecast: false` to hide either section.

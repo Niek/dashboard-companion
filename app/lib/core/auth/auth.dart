@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import '../client/endpoint.dart';
 import '../client/ha_client.dart';
 import '../models/entity.dart';
+import 'local_route.dart';
 
 const clientId = 'https://niek.nl/dashboard-companion/';
 const unsupported = HaFailure(
@@ -26,6 +27,11 @@ class AuthApi {
   final String origin;
   var _http = UpgradeClient();
   void close() => _http.close(force: true);
+
+  void reset() {
+    close();
+    _http = UpgradeClient();
+  }
 
   Future<Json> _request(String path, {Json? body, bool form = false}) async {
     final req = await _http.openUrl(
@@ -62,8 +68,7 @@ class AuthApi {
       _request(path, body: body, form: form).timeout(
         const Duration(seconds: 20),
         onTimeout: () {
-          close();
-          _http = UpgradeClient();
+          reset();
           throw const HaFailure('Login timed out. Start again.');
         },
       );
@@ -156,7 +161,7 @@ class LoginFlow {
 }
 
 class Credentials {
-  Credentials(this.api, this.secret, {this.refreshable = false}) {
+  Credentials(this.api, this.secret, {this.refreshable = false, this.local}) {
     if (secret.trim().isEmpty) throw const HaFailure('Enter a token.');
   }
   Credentials.oauth(AuthApi api, Json data)
@@ -166,6 +171,7 @@ class Credentials {
   }
 
   final AuthApi api;
+  LocalRoute? local;
   final bool refreshable;
   final String secret;
   String? _access;
@@ -185,7 +191,16 @@ class Credentials {
     if (!force && _access != null && DateTime.now().isBefore(_expires!)) {
       return Future.value(_access!);
     }
-    return _inFlight = _refresh().whenComplete(() => _inFlight = null);
+    final request = _inFlight = _refresh();
+    return request.whenComplete(() {
+      if (_inFlight == request) _inFlight = null;
+    });
+  }
+
+  void cancelRefresh() {
+    if (_inFlight == null) return;
+    _inFlight = null;
+    api.reset();
   }
 
   Future<String> _refresh() async {

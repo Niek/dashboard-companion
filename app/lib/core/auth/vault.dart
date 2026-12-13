@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/entity.dart';
 import 'auth.dart';
+import 'local_route.dart';
 
 class Account {
   Account(this.credentials, this.user, this.path, this.readOnly, {this.layout});
@@ -31,11 +32,16 @@ class Vault {
       allowLocalHttp: data['local'] == true,
     );
     final layout = data['layout'];
+    final route = data['alternate'];
+    final local = api.origin.startsWith('https:') && route is Json
+        ? LocalRoute.restore(route, api.origin)
+        : null;
     return Account(
       Credentials(
         api,
         data['secret'] as String,
         refreshable: data['oauth'] == true,
+        local: local,
       ),
       data['user'] as String,
       data['path'] as String,
@@ -54,6 +60,7 @@ class Vault {
         'origin': auth.api.origin,
         'local': auth.api.origin.startsWith('http:'),
         'oauth': auth.refreshable,
+        if (auth.local case final route?) 'alternate': route.toJson(),
         'secret': auth.secret,
         'user': account.user,
         'path': account.path,

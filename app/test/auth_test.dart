@@ -193,7 +193,7 @@ void main() {
           'external': 'https://name:pw@example.org',
         },
       ]);
-      expect(list.map((s) => s.origin), [origin, 'https://example.org']);
+      expect(list.map((s) => s.origin), ['https://example.org', origin]);
     },
   );
 }

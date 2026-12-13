@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dashboard_companion/core/auth/auth.dart';
+import 'package:dashboard_companion/core/auth/local_route.dart';
 import 'package:dashboard_companion/core/auth/vault.dart';
 import 'package:dashboard_companion/core/client/ha_client.dart';
 import 'package:dashboard_companion/core/models/entity.dart';
@@ -10,6 +11,17 @@ import 'package:dashboard_companion/lovelace/action_runner.dart';
 import 'package:dashboard_companion/state/session.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _Alternate extends LocalRoute {
+  _Alternate(String address, {this.home = true, this.pending})
+    : super(address, 'https://example.org', 'id');
+
+  final bool home;
+  final Future<String?>? pending;
+  @override
+  Future<String?> probe() async =>
+      pending ?? Future.value(home ? 'id' : 'different');
+}
 
 void main() {
   late HttpServer server;
@@ -19,13 +31,15 @@ void main() {
   final requests = <Json>[];
   final events = <String, int>{};
   int attempts = 0, refreshes = 0;
-  bool missing = false;
+  bool missing = false, ignorePing = false;
   bool adminOnly = false;
   String? deniedEvent;
   late Json dashboard;
   late String user;
   late bool dropCall, removed;
   Completer<int>? delayed;
+  Completer<void>? bothAuthenticating;
+  Completer<void>? primaryClosed;
   Completer<int>? templateStarted;
   Completer<int>? unsubscribed;
   void invalidate(String type) => socket.add(
@@ -39,10 +53,12 @@ void main() {
     requests.clear();
     events.clear();
     attempts = refreshes = 0;
-    missing = false;
+    missing = ignorePing = false;
     adminOnly = false;
     deniedEvent = null;
     delayed = null;
+    bothAuthenticating = null;
+    primaryClosed = null;
     user = 'panel';
     dropCall = removed = false;
     dashboard = {
@@ -65,8 +81,16 @@ void main() {
       ws.add(jsonEncode({'type': 'auth_required'}));
       await for (final frame in ws) {
         final c = jsonDecode(frame as String) as Json;
+        if (ignorePing && c['type'] == 'ping') continue;
         if (c['type'] == 'auth') {
           attempts++;
+          if (c['access_token'] == 'expired' && primaryClosed != null) {
+            primaryClosed!.complete(ws.done.then<void>((_) {}));
+          }
+          if (bothAuthenticating != null) {
+            if (attempts == 2) bothAuthenticating!.complete();
+            await bothAuthenticating!.future;
+          }
           ws.add(
             jsonEncode({
               'type': c['access_token'] == 'expired'
@@ -150,6 +174,196 @@ void main() {
     api.close();
     await server.close(force: true);
   });
+  test('resume pings a healthy feed without resetting the dashboard', () async {
+    await session.connect();
+    final live = session.client;
+    await Future.wait([session.resume(), session.resume()]);
+    expect(requests.where((c) => c['type'] == 'ping'), hasLength(1));
+    expect(session.client, same(live));
+    expect(attempts, 1);
+  });
+
+  test(
+    'wake bypasses backoff and replaces an offline feed just once',
+    () async {
+      session.onChange = () {};
+      await session.connect();
+      final old = session.client;
+      old.close();
+      removed = true;
+      await Future.wait([session.resume(), session.resume()]);
+      expect(session.client.closed, isFalse);
+      expect(session.client, isNot(same(old)));
+      expect(session.client.store['light.new'], isNotNull);
+      expect(attempts, 2);
+      expect(requests.where((c) => c['type'] == 'call_service'), isEmpty);
+    },
+  );
+
+  test(
+    'wake replaces a silent socket and never reconnects after logout',
+    () async {
+      session.onChange = () {};
+      await session.connect();
+      ignorePing = true;
+      final old = session.client;
+      await session.resume();
+      expect(old.closed, isTrue);
+      expect(session.client.closed, isFalse);
+      session.close();
+      await session.resume();
+      expect(attempts, 2);
+    },
+  );
+
+  test(
+    'a verified endpoint opens the local feed and retains the primary URL',
+    () async {
+      final primary = AuthApi('https://127.0.0.1:${server.port}');
+      addTearDown(primary.close);
+      session = Session(
+        Credentials(
+          primary,
+          'refresh',
+          refreshable: true,
+          local: _Alternate(api.origin),
+        ),
+        true,
+      );
+      await session.connect();
+      expect(session.auth.api, same(primary));
+      expect(refreshes, 1);
+      expect(attempts, 1);
+      expect(session.client.readOnly, isTrue);
+    },
+  );
+
+  test(
+    'an early primary rejection waits for a verified local connection',
+    () async {
+      primaryClosed = Completer<void>();
+      final credentials = Credentials.oauth(api, {
+        'access_token': 'expired',
+        'refresh_token': 'refresh',
+        'expires_in': 1800,
+      });
+      credentials.local = _Alternate(
+        api.origin,
+        pending: primaryClosed!.future.then((_) => 'id'),
+      );
+      session = Session(credentials, true);
+      await session.connect().timeout(const Duration(seconds: 3));
+      expect(attempts, 2);
+      expect(refreshes, 1);
+      expect(
+        requests.where((c) => c['type'] == 'subscribe_entities'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('both sockets can authenticate but only one starts a feed', () async {
+    bothAuthenticating = Completer<void>();
+    session = Session(
+      Credentials(api, 'manual', local: _Alternate(api.origin)),
+      false,
+    );
+    await session.connect().timeout(const Duration(seconds: 3));
+    expect(attempts, 2);
+    for (final type in [
+      'auth/current_user',
+      'get_config',
+      'subscribe_entities',
+    ]) {
+      expect(requests.where((c) => c['type'] == type), hasLength(1));
+    }
+    await session.client.call('light.desk', 'toggle', {});
+    expect(requests.where((c) => c['type'] == 'call_service'), hasLength(1));
+  });
+
+  test(
+    'late LAN verification cannot delay HTTPS or reopen a session',
+    () async {
+      final pending = Completer<String?>();
+      session = Session(
+        Credentials(
+          api,
+          'manual',
+          local: _Alternate(api.origin, pending: pending.future),
+        ),
+        true,
+      );
+      await session.connect().timeout(const Duration(seconds: 3));
+      session.close();
+      pending.complete('id');
+      await pumpEventQueue();
+      expect(attempts, 1);
+      expect(session.client.closed, isTrue);
+    },
+  );
+
+  for (final home in [true, false]) {
+    test(
+      'public wins against a hanging or unverified LAN (home=$home)',
+      () async {
+        final slow = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => slow.close(force: true));
+        var hits = 0;
+        slow.listen((req) {
+          hits++;
+        });
+        session = Session(
+          Credentials(
+            api,
+            'refresh',
+            refreshable: true,
+            local: _Alternate('http://127.0.0.1:${slow.port}', home: home),
+          ),
+          true,
+        );
+        await session.connect().timeout(const Duration(seconds: 3));
+        expect(hits, home ? greaterThan(0) : equals(0));
+        expect(refreshes, 1);
+        expect(attempts, 1);
+      },
+    );
+  }
+
+  test(
+    'LAN closes before auth, primary succeeds without replaying commands',
+    () async {
+      final dropping = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => dropping.close(force: true));
+      var hits = 0;
+      dropping.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        hits++;
+        await ws.close();
+      });
+      session = Session(
+        Credentials(
+          api,
+          'manual',
+          local: _Alternate('http://127.0.0.1:${dropping.port}'),
+        ),
+        false,
+      );
+      await session.connect();
+      expect(hits, 1);
+      expect(attempts, 1);
+      expect(requests.where((c) => c['type'] == 'call_service'), isEmpty);
+    },
+  );
+
+  test('both routes reject a manual token without retrying', () async {
+    session = Session(
+      Credentials(api, 'expired', local: _Alternate(api.origin)),
+      false,
+    );
+    await expectLater(session.connect(), throwsA(isA<LoginRejected>()));
+    expect(attempts, 2);
+  });
+
   test('non-admin guarded service targets, scoped invalidation and no stale writes', () async {
     await session.connect();
     final client = session.client;
