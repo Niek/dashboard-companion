@@ -303,14 +303,20 @@ void main() {
   final png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   );
-  Future<void> waitForImage(WidgetTester t) async {
-    for (var i = 0; i < 50 && find.byType(RawImage).evaluate().isEmpty; i++) {
+  Future<void> waitForImage(WidgetTester t, {RawImage? replacing}) async {
+    final raw = find.byType(RawImage);
+    for (var i = 0; i < 50; i++) {
+      if (replacing != null) expect(raw, findsOneWidget);
+      if (raw.evaluate().isNotEmpty &&
+          t.widget<RawImage>(raw).image != replacing?.image) {
+        break;
+      }
       await t.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await t.pump();
     }
-    expect(find.byType(RawImage), findsOneWidget);
+    expect(t.widget<RawImage>(raw).image, isNot(same(replacing?.image)));
   }
 
   testWidgets('camera snapshots refresh on demand without polling', (t) async {
@@ -323,13 +329,41 @@ void main() {
     await waitForImage(t);
     await t.pump(const Duration(minutes: 2));
     expect(client.requests, ['/api/camera_proxy/camera.door']);
+    final initial = t.widget<RawImage>(find.byType(RawImage));
     await t.tap(find.byTooltip('Refresh snapshot'));
     await t.pump();
-    await waitForImage(t);
+    await waitForImage(t, replacing: initial);
     expect(client.requests, [
       '/api/camera_proxy/camera.door',
       '/api/camera_proxy/camera.door',
     ]);
+  });
+
+  testWidgets('failed refresh keeps the snapshot until retry succeeds', (
+    t,
+  ) async {
+    final client = _Client()..bytes = png;
+    addTearDown(client.close);
+    await mount(
+      t,
+      client,
+      dashboard({'type': 'picture-entity', 'entity': 'camera.door'}),
+    );
+    await waitForImage(t);
+    final raw = find.byType(RawImage);
+    final initial = t.widget<RawImage>(raw);
+    client.bytes = null;
+    await t.tap(find.byTooltip('Refresh snapshot'));
+    await t.pumpAndSettle();
+    expect(t.widget<RawImage>(raw).image, same(initial.image));
+    expect(initial.image!.debugDisposed, isFalse);
+
+    client.bytes = png;
+    await t.tap(find.byTooltip('Refresh failed. Retry'));
+    await waitForImage(t, replacing: initial);
+    expect(initial.image!.debugDisposed, isTrue);
+    expect(find.byTooltip('Refresh snapshot'), findsOneWidget);
+    expect(client.requests, hasLength(3));
   });
 
   for (final action in [false, true]) {
@@ -383,8 +417,10 @@ void main() {
       );
       expect(client.requests, ['/local/lamp.png']);
       expect(find.text('Reading lamp'), findsOneWidget);
+      client.bytes = png;
       await t.tap(find.byTooltip('Image unavailable. Retry'));
-      await t.pumpAndSettle();
+      await waitForImage(t);
+      client.bytes = null;
       client.store.apply({
         'c': {
           'light.desk': {
@@ -393,6 +429,7 @@ void main() {
         },
       });
       await t.pumpAndSettle();
+      expect(find.byType(RawImage), findsNothing);
       expect(client.requests, [
         '/local/lamp.png',
         '/local/lamp.png',

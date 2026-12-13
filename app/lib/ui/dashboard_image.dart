@@ -95,6 +95,8 @@ class _Still {
   final Uint8List? original;
   final int cost;
   int owners = 1;
+  // A row restored mid-refresh can show this frame and resume the request.
+  bool needsRefresh = false;
 
   static int _free = 24 * 1024 * 1024;
 
@@ -201,12 +203,13 @@ class _DashboardImageState extends State<DashboardImage> {
   _Still? still;
   int generation = 0;
   bool failed = false;
+  bool get refreshing => still?.needsRefresh == true && !failed;
 
   @override
   void initState() {
     super.initState();
     still = widget.cache?._take(widget);
-    if (still == null) _load();
+    if (still?.needsRefresh ?? true) _load();
   }
 
   @override
@@ -214,16 +217,19 @@ class _DashboardImageState extends State<DashboardImage> {
     super.didUpdateWidget(old);
     if (widget.client != old.client ||
         widget.source != old.source ||
-        widget.revision != old.revision ||
         widget.artwork != old.artwork) {
+      // Only a refresh of the same image may keep the previous frame.
+      still?.release();
+      still = null;
+      _load();
+    } else if (widget.revision != old.revision) {
       _load();
     }
   }
 
   Future<void> _load() async {
     final ticket = ++generation;
-    still?.release();
-    still = null;
+    still?.needsRefresh = true;
     failed = widget.source.isEmpty || dynamicValue(widget.source);
     if (failed) return;
     try {
@@ -243,7 +249,10 @@ class _DashboardImageState extends State<DashboardImage> {
         decoded.release();
         return;
       }
-      setState(() => still = decoded);
+      setState(() {
+        still?.release();
+        still = decoded;
+      });
     } catch (_) {
       if (mounted && ticket == generation) setState(() => failed = true);
     }
@@ -262,9 +271,28 @@ class _DashboardImageState extends State<DashboardImage> {
   }
 
   void _refresh() {
+    if (refreshing) return;
     setState(() {
       _load();
     });
+  }
+
+  Widget _refreshButton() {
+    if (refreshing) {
+      return const IconButton.filledTonal(
+        tooltip: 'Refreshing snapshot…',
+        onPressed: null,
+        icon: SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    return IconButton.filledTonal(
+      tooltip: failed ? 'Refresh failed. Retry' : 'Refresh snapshot',
+      onPressed: _refresh,
+      icon: Icon(failed ? Icons.broken_image_outlined : Icons.refresh),
+    );
   }
 
   void _zoom() {
@@ -364,14 +392,10 @@ class _DashboardImageState extends State<DashboardImage> {
                     onTap: widget.tapToZoom ? _zoom : null,
                     child: RawImage(image: current, fit: widget.fit),
                   ),
-                  if (widget.snapshot && !widget.client.closed)
+                  if ((widget.snapshot || failed) && !widget.client.closed)
                     Align(
                       alignment: Alignment.topLeft,
-                      child: IconButton.filledTonal(
-                        tooltip: 'Refresh snapshot',
-                        onPressed: _refresh,
-                        icon: const Icon(Icons.refresh),
-                      ),
+                      child: _refreshButton(),
                     ),
                   Align(
                     alignment: Alignment.topRight,

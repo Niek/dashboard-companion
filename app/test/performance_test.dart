@@ -88,9 +88,13 @@ void main() {
             .state<ScrollableState>(find.byType(Scrollable).last)
             .position;
         final raw = find.byType(RawImage);
-        Future<ui.Image> receive() async {
+        Future<ui.Image> receive({ui.Image? previous}) async {
           await t.pump(client.delay);
-          await _wait(t, () => raw.evaluate().isNotEmpty);
+          await _wait(t, () {
+            if (previous != null) expect(raw, findsOneWidget);
+            return raw.evaluate().isNotEmpty &&
+                t.widget<RawImage>(raw).image != previous;
+          });
           return t.widget<RawImage>(raw).image!;
         }
 
@@ -107,10 +111,24 @@ void main() {
           expect(t.widget<RawImage>(raw).image, same(initial));
           expect(client.requests, 1);
         }
-        await t.tap(find.byTooltip('Refresh snapshot'));
+        // Trigger the action without a tap ripple keeping the row alive.
+        final refresh = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Refresh snapshot',
+        );
+        t.widget<IconButton>(refresh).onPressed!();
+        await t.pump(const Duration(milliseconds: 250));
+        expect(t.widget<RawImage>(raw).image, same(initial));
+        expect(initial.debugDisposed, isFalse);
+        position.jumpTo(1800);
+        await t.pump();
+        expect(find.byType(DashboardImage, skipOffstage: false), findsNothing);
+        position.jumpTo(0);
+        await t.pump();
+        expect(t.widget<RawImage>(raw).image, same(initial));
         expect(client.requests, 2);
-        final refreshed = await receive();
+        final refreshed = await receive(previous: initial);
         expect(refreshed, isNot(same(initial)));
+        expect(initial.debugDisposed, isTrue);
         position.jumpTo(1800);
         await t.pumpAndSettle();
         t.binding.handleMemoryPressure();
