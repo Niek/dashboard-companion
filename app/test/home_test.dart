@@ -6,6 +6,8 @@ import 'package:dashboard_companion/lovelace/action_runner.dart';
 import 'package:dashboard_companion/state/registry_store.dart';
 import 'package:dashboard_companion/ui/entity_card.dart';
 import 'package:dashboard_companion/ui/home.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -41,6 +43,160 @@ class TestClient extends HaClient {
 }
 
 void main() {
+  testWidgets(
+    'Android startup is opt-in and survives reopening the dashboard',
+    (t) async {
+      final client = TestClient();
+      addTearDown(client.close);
+      var enabled = false;
+      var writes = 0;
+      const channel = MethodChannel('dashboard/startup');
+      final messenger = t.binding.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'setEnabled') {
+          enabled = call.arguments as bool;
+          writes++;
+        } else {
+          expect(call.method, 'getEnabled');
+        }
+        return enabled;
+      });
+
+      Future<void> reopen() async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: HomePage(
+              key: UniqueKey(),
+              client: client,
+              dashboard: Dashboard('home', 'home', null),
+              readOnly: true,
+              logout: () => fail('Startup must not sign out'),
+              reload: (_) async {},
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('Dashboards'));
+        await t.pumpAndSettle();
+      }
+
+      final item = find.widgetWithText(SwitchListTile, 'Open after restart');
+      await reopen();
+      expect(t.widget<SwitchListTile>(item).value, isFalse);
+      expect(writes, 0);
+      await t.tap(find.text('Open after restart'));
+      await t.pumpAndSettle();
+      expect(enabled, isTrue);
+      await reopen();
+      expect(t.widget<SwitchListTile>(item).value, isTrue);
+      await t.tap(find.text('Open after restart'));
+      await t.pumpAndSettle();
+      expect(enabled, isFalse);
+      expect(writes, 2);
+    },
+  );
+
+  testWidgets('Startup waits for consent and Android special access', (
+    t,
+  ) async {
+    final client = TestClient();
+    addTearDown(client.close);
+    const channel = MethodChannel('dashboard/startup');
+    final messenger = t.binding.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var requests = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'requestAccess') return ++requests == 2;
+      if (call.method == 'setEnabled') expect(call.arguments, isTrue);
+      return false;
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: HomePage(
+          client: client,
+          dashboard: Dashboard('home', 'home', null),
+          readOnly: true,
+          logout: () => fail('Startup must not sign out'),
+          reload: (_) async {},
+        ),
+      ),
+    );
+    final item = find.widgetWithText(SwitchListTile, 'Open after restart');
+    for (final choice in ['Cancel', 'Open settings', 'Open settings']) {
+      await t.tap(find.byTooltip('Dashboards'));
+      await t.pumpAndSettle();
+      expect(t.widget<SwitchListTile>(item).value, isFalse);
+      await t.tap(item);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Display over other apps'), findsOneWidget);
+      await t.tap(find.text(choice));
+      await t.pumpAndSettle();
+      if (choice == 'Cancel') expect(requests, 0);
+    }
+    expect(requests, 2);
+    await t.tap(find.byTooltip('Dashboards'));
+    await t.pumpAndSettle();
+    expect(t.widget<SwitchListTile>(item).value, isTrue);
+  });
+
+  for (final menu in ['Show menu', 'Dashboards']) {
+    testWidgets(
+      '$menu offers Exit separately from Sign out on Android only',
+      (t) async {
+        final client = TestClient();
+        addTearDown(client.close);
+        var exits = 0;
+        var logouts = 0;
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'SystemNavigator.pop') exits++;
+            return null;
+          },
+        );
+        await t.pumpWidget(
+          MaterialApp(
+            home: HomePage(
+              client: client,
+              dashboard: Dashboard('home', 'home', null),
+              readOnly: true,
+              logout: () => logouts++,
+              reload: (_) async {},
+            ),
+          ),
+        );
+
+        await t.tap(find.byTooltip(menu));
+        await t.pumpAndSettle();
+        expect(find.text('Open after restart'), findsNothing);
+        final android = defaultTargetPlatform == TargetPlatform.android;
+        if (android) {
+          expect(
+            t.getTopLeft(find.text('Exit')).dy,
+            greaterThan(t.getTopLeft(find.text('Sign out')).dy),
+          );
+          await t.tap(find.text('Exit'));
+          await t.pumpAndSettle();
+          expect(exits, 1);
+          expect(logouts, 0);
+          await t.tap(find.byTooltip(menu));
+          await t.pumpAndSettle();
+        } else {
+          expect(find.text('Exit'), findsNothing);
+        }
+        await t.tap(find.text('Sign out'));
+        await t.pumpAndSettle();
+        expect(logouts, 1);
+        expect(exits, android ? 1 : 0);
+      },
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
   for (final dashboard in [
     Dashboard('home', 'home', null),
     Dashboard('kitchen', 'lovelace', {

@@ -20,6 +20,10 @@ The app remembers one account using Android Keystore-backed storage or the iOS K
 
 Choose **Sign out** or **Forget account** to remove the saved account and layout from this device. Revoke tokens separately in Home Assistant. To remove an account or history on the server, contact your Home Assistant administrator. Offline replay uses sample data and requires no account.
 
+## Optional Android startup
+
+If you enable **Open after restart**, Android can open Dashboard Companion after the device restarts and the app can reconnect to your saved server. Some devices require **Display over other apps** for this background launch. The app does not draw over other apps. You can turn off startup in the dashboard picker and revoke special access in Android Settings.
+
 ## Contact
 
 For privacy questions or requests concerning Dashboard Companion, email [info@nivadema.com](mailto:info@nivadema.com).

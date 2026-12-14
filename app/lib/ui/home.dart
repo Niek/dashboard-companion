@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/client/ha_client.dart';
@@ -31,6 +33,63 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  static const _startup = OptionalMethodChannel('dashboard/startup');
+  bool? _openAfterRestart;
+
+  Future<void> _panelStartup([bool? enabled]) async {
+    try {
+      var value = await _startup.invokeMethod<bool>(
+        enabled == null ? 'getEnabled' : 'setEnabled',
+        enabled,
+      );
+      if (!mounted) return;
+      if (enabled == true && value == false) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Open after restart'),
+            content: const Text(
+              'Android requires “Display over other apps” to open the dashboard '
+              'automatically after a restart. This access also allows drawing over '
+              'other apps. Dashboard Companion doesn’t draw an overlay.\n\n'
+              'Select Dashboard Companion in Settings, allow access, then return here.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Open settings'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || proceed != true) return;
+        value = await _startup.invokeMethod<bool>('requestAccess');
+        if (!mounted) return;
+      }
+      if (value != _openAfterRestart) setState(() => _openAfterRestart = value);
+      if (enabled != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              value == true
+                  ? 'Dashboard will open after restart.'
+                  : 'Open after restart is off.',
+            ),
+          ),
+        );
+      }
+    } on PlatformException {
+      if (!mounted || enabled == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not change the startup setting.')),
+      );
+    }
+  }
+
   HaClient get client => widget.client;
   late ActionRunner actions;
   final revision = ValueNotifier(0);
@@ -176,11 +235,27 @@ class _HomePageState extends State<HomePage> {
                 () => widget.reload(widget.dashboard.path),
               ),
             ),
+            if (_openAfterRestart case final enabled?)
+              SwitchListTile(
+                title: const Text('Open after restart'),
+                value: enabled,
+                onChanged: (value) => Navigator.pop<VoidCallback>(
+                  ctx,
+                  () => _panelStartup(value),
+                ),
+              ),
             ListTile(
               leading: const Icon(Icons.logout),
               title: const Text('Sign out'),
               onTap: () => Navigator.pop<VoidCallback>(ctx, widget.logout),
             ),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              ListTile(
+                leading: const Icon(Icons.close),
+                title: const Text('Exit'),
+                onTap: () =>
+                    Navigator.pop<VoidCallback>(ctx, SystemNavigator.pop),
+              ),
           ],
         ),
       ),
@@ -241,6 +316,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _bind();
+    if (defaultTargetPlatform == TargetPlatform.android) _panelStartup();
   }
 
   @override
@@ -407,9 +483,8 @@ class _HomePageState extends State<HomePage> {
                     )
                   : const Icon(Icons.refresh),
             ),
-            PopupMenuButton<String>(
-              onSelected: (value) =>
-                  value == 'pick' ? _picker() : widget.logout(),
+            PopupMenuButton<VoidCallback>(
+              onSelected: (action) => action(),
               itemBuilder: (_) => [
                 PopupMenuItem(
                   enabled: false,
@@ -418,8 +493,19 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 if (back && !stale)
-                  const PopupMenuItem(value: 'pick', child: Text('Dashboards')),
-                const PopupMenuItem(value: 'logout', child: Text('Sign out')),
+                  PopupMenuItem(
+                    value: _picker,
+                    child: const Text('Dashboards'),
+                  ),
+                PopupMenuItem(
+                  value: widget.logout,
+                  child: const Text('Sign out'),
+                ),
+                if (defaultTargetPlatform == TargetPlatform.android)
+                  const PopupMenuItem(
+                    value: SystemNavigator.pop,
+                    child: Text('Exit'),
+                  ),
               ],
             ),
           ],
