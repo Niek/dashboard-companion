@@ -8,6 +8,7 @@ import 'home_test.dart' show TestClient;
 import 'lovelace_test.dart' show mount, state;
 
 const script = 'script.brighten';
+const reload = 'script.reload';
 const automation = 'automation.shutters';
 
 class _Client extends TestClient {
@@ -37,6 +38,7 @@ void main() {
     client.store.apply({
       'a': {
         script: state('off', 'Brighten'),
+        reload: state('off', 'Reload'),
         automation: state('on', 'Shutters'),
       },
     });
@@ -60,7 +62,11 @@ void main() {
       await mount(t, client, {
         'views': [
           {
-            'badges': [badge(script, 'yellow'), badge(automation, 'indigo')],
+            'badges': [
+              badge(script, 'yellow'),
+              badge(reload, 'deep-purple'),
+              badge(automation, 'indigo'),
+            ],
           },
         ],
       }, mode: mode);
@@ -88,22 +94,35 @@ void main() {
       final neutral = Theme.of(t.element(card(script)))
           .colorScheme
           .onSurfaceVariant;
-      expect(icon(script), const Color(0xffffeb3b));
+      expect(icon(script), neutral);
+      expect(icon(reload), neutral);
       expect(icon(automation), const Color(0xff3f51b5));
       await tapBoth();
       expect(client.sent, [(script, 'toggle'), (automation, 'toggle')]);
+      expect(icon(script), neutral);
       client.update(script, 'on');
       client.update(automation, 'off');
       await t.pumpAndSettle();
-      expect(surface(), isNot(idle));
+      expect(icon(script), const Color(0xffffeb3b));
+      expect(icon(reload), neutral);
+      expect(surface(), idle);
       expect(icon(automation), neutral);
       await tapBoth();
       expect(client.sent, [(script, 'toggle'), (automation, 'toggle')]);
+      client.update(script, 'off');
+      client.update(reload, 'on');
+      client.update(automation, 'on');
+      await t.pumpAndSettle();
+      expect(icon(script), neutral);
+      expect(icon(reload), const Color(0xff6e41ab));
+      expect(icon(automation), const Color(0xff3f51b5));
+      client.update(reload, 'off');
       client.update(script, 'unavailable');
       client.update(automation, 'unknown');
       await t.pumpAndSettle();
       expect(surface(), idle);
       expect(icon(script), neutral);
+      expect(icon(reload), neutral);
       await tapBoth();
       expect(client.sent, isEmpty);
     });
@@ -125,14 +144,6 @@ void main() {
         },
       ],
     });
-    expect(
-      t
-          .widget<Icon>(
-            find.descendant(of: card(script), matching: find.byType(Icon)),
-          )
-          .color,
-      const Color(0xff6e41ab),
-    );
     await t.tap(card(script));
     await t.pumpAndSettle();
     await t.tap(find.text('Cancel'));
