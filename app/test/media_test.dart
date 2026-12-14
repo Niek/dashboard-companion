@@ -17,6 +17,18 @@ const player = 'media_player.kitchen';
 const media = {'type': 'media-control', 'entity': player};
 const artwork = '/api/media_player_proxy/media_player.kitchen?cache=track';
 const features = 1 | 4 | 8 | 16 | 32 | 16384;
+const mediaSection = {
+  'views': [
+    {
+      'type': 'sections',
+      'sections': [
+        {
+          'cards': [media],
+        },
+      ],
+    },
+  ],
+};
 
 class _Client extends TestClient {
   final sent = <(String, String, Json)>[];
@@ -228,18 +240,7 @@ void main() {
     t,
   ) async {
     final client = _Client();
-    await mount(t, client, {
-      'views': [
-        {
-          'type': 'sections',
-          'sections': [
-            {
-              'cards': [media],
-            },
-          ],
-        },
-      ],
-    }, size: const Size(640, 800));
+    await mount(t, client, mediaSection, size: const Size(640, 800));
     final cover = find.byType(DashboardImage);
     final pause = find.byTooltip('Pause');
     final volume = find.byTooltip('Volume up');
@@ -353,6 +354,114 @@ void main() {
     }
     expect(t.widget<RawImage>(raw).image, isNot(same(replacing?.image)));
   }
+
+  for (final size in [const Size(393, 800), const Size(640, 480)]) {
+    testWidgets('play and pause keep the same track and layout at $size', (
+      t,
+    ) async {
+      final client = _Client()..bytes = png;
+      addTearDown(client.close);
+      await mount(t, client, mediaSection, size: size);
+      await waitForImage(t);
+      final original = client.store[player]!.attributes;
+      final image = t.widget<RawImage>(find.byType(RawImage)).image;
+      final card = t.getRect(find.byType(MediaPlayer));
+      final button = t.getRect(find.byTooltip('Pause'));
+      final volume = t.getRect(find.byTooltip('Volume up'));
+      Future<void> update(String playback, Json attrs, String action) async {
+        client.store.apply({
+          'a': {player: state(playback, 'Kitchen', attrs)},
+        });
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 150));
+        expect(t.getRect(find.byType(MediaPlayer)), card);
+        expect(t.getRect(find.byTooltip(action)), button);
+        expect(t.getRect(find.byTooltip('Volume up')), volume);
+      }
+
+      const empty = {
+        'supported_features': features,
+        'volume_level': .42,
+        'is_volume_muted': false,
+      };
+      await t.tap(find.byTooltip('Pause'));
+      await update('idle', {
+        ...empty,
+        'supported_features': features & ~(16 | 32),
+      }, 'Play');
+      expect(find.byTooltip('Previous track'), findsNothing);
+      expect(find.text('Artist · Album'), findsOneWidget);
+      await update('paused', {
+        ...empty,
+        'media_title': original['media_title'],
+      }, 'Play');
+      expect(t.widget<RawImage>(find.byType(RawImage)).image, same(image));
+      await t.tap(find.byTooltip('Play'));
+      await update('buffering', {
+        ...original,
+        'media_title': 'Connecting',
+        'entity_picture_local': '/local/temporary.png',
+      }, 'Pause');
+      expect(find.text('Connecting'), findsNothing);
+      await update('playing', {
+        ...original,
+        'entity_picture_local': '/local/temporary.png',
+      }, 'Pause');
+      await update('playing', original, 'Pause');
+      await t.pump(const Duration(seconds: 3));
+      expect(t.widget<RawImage>(find.byType(RawImage)).image, same(image));
+      expect(client.requests, [artwork]);
+      expect(client.sent.map((c) => c.$2), ['media_pause', 'media_play']);
+
+      await update('idle', empty, 'Play');
+      await t.pump(const Duration(seconds: 3));
+      expect(find.text('Artist · Album'), findsNothing);
+      expect(find.byType(RawImage), findsNothing);
+      expect(t.getRect(find.byType(MediaPlayer)), card);
+      expect(t.getRect(find.byTooltip('Play')), button);
+      await update('playing', {...empty, 'media_title': 'New song'}, 'Pause');
+      expect(find.text('New song'), findsOneWidget);
+    });
+  }
+
+  testWidgets(
+    'a new content ID or unavailable player clears retained metadata',
+    (t) async {
+      final client = _Client();
+      addTearDown(client.close);
+      Future<void> update(String playback, Json attrs) async {
+        client.store.apply({
+          'a': {player: state(playback, 'Kitchen', attrs)},
+        });
+        await t.pump();
+      }
+
+      await mount(t, client, dashboard(media));
+      final card = t.getRect(find.byType(MediaPlayer));
+      await update('playing', {
+        ...client.store[player]!.attributes,
+        'media_content_id': 'a',
+      });
+      await update('paused', {});
+      expect(t.getRect(find.byType(MediaPlayer)), card);
+      expect(find.byTooltip('Play'), findsNothing);
+      expect(find.byTooltip('Volume up'), findsNothing);
+      expect(find.text('Artist · Album'), findsOneWidget);
+      await update('buffering', {
+        'media_content_id': 'b',
+        'media_title': 'Next',
+      });
+      expect(find.text('Next'), findsOneWidget);
+      expect(find.text('Artist · Album'), findsNothing);
+      await update('paused', {});
+      expect(find.text('Next'), findsOneWidget);
+      await update('unavailable', {});
+      expect(find.text('Next'), findsNothing);
+      expect(find.byType(DashboardImage), findsNothing);
+      await t.pump(const Duration(seconds: 3));
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('camera snapshots refresh on demand without polling', (t) async {
     final client = _Client()..bytes = png;
