@@ -281,9 +281,13 @@ class _EntityCardState extends State<EntityCard> {
       opts['color'],
       dark: colors.brightness == Brightness.dark,
     );
+    final badge = type == 'badge';
+    // A script is normally off between runs. Keep its badge recognisable
+    // while idle and tint the surface only while Home Assistant reports on.
+    final scriptBadge = badge && p?.domain == 'script';
     final accent = configured == null
         ? null
-        : p == null || p.colorActive
+        : p == null || p.colorActive || scriptBadge && p.state == 'off'
         ? Color(configured)
         : colors.onSurfaceVariant;
     final color = accent ?? p?.color(colors) ?? colors.primary;
@@ -291,7 +295,6 @@ class _EntityCardState extends State<EntityCard> {
     final compact = density == DashboardDensity.compact;
     final row = type == 'entities';
     final heading = type == 'heading';
-    final badge = type == 'badge';
     final iconToggles =
         showControls &&
         entity != null &&
@@ -651,8 +654,13 @@ class _EntityCardState extends State<EntityCard> {
         );
       }
     }
+    final surface = compact
+        ? colors.surfaceContainerLow
+        : colors.surfaceContainer;
     return Material(
-      color: compact ? colors.surfaceContainerLow : colors.surfaceContainer,
+      color: scriptBadge && p?.state == 'on'
+          ? Color.alphaBlend(color.tint(.18), surface)
+          : surface,
       clipBehavior: simple ? Clip.none : Clip.antiAlias,
       borderRadius: radius,
       child: content,

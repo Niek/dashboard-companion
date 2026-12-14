@@ -38,7 +38,7 @@ class MoreInfo extends StatelessWidget {
     if (!canWrite || p.state == 'unavailable') return null;
     Widget power() => SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('Power'),
+      title: Text(p.domain == 'automation' ? 'Enabled' : 'Power'),
       value: p.active,
       onChanged: (_) => send('toggle', {}),
     );
@@ -64,7 +64,7 @@ class MoreInfo extends StatelessWidget {
         ],
       );
     }
-    if (allows('toggle')) {
+    if (p.domain != 'script' && allows('toggle')) {
       if (p.domain != 'light') return power();
       return Column(
         mainAxisSize: MainAxisSize.min,

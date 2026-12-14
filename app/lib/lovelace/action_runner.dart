@@ -4,7 +4,7 @@ import 'auto_dashboard.dart';
 import 'climate.dart';
 import 'visibility.dart';
 
-const toggles = {
+const _defaultToggles = {
   'light',
   'switch',
   'fan',
@@ -12,6 +12,10 @@ const toggles = {
   'humidifier',
   'climate',
 };
+
+// Support configured toggles without turning an ordinary icon tap into
+// a script run or a change to an automation's enabled state.
+const toggles = {..._defaultToggles, 'script', 'automation'};
 
 enum Tap { none, info, toggle }
 
@@ -144,7 +148,7 @@ class CardSpec {
     final toggle =
         field == 'icon_tap_action' &&
         ['tile', 'entities'].contains(options['type'] ?? 'tile') &&
-        toggles.contains(domainOf(id));
+        _defaultToggles.contains(domainOf(id));
     return {'action': toggle ? 'toggle' : 'more-info'};
   }
 
@@ -361,7 +365,8 @@ class ActionRunner {
     final id = card.id;
     if (!canAct(card, width) ||
         !allowedService(id, client.store[id]!, service, data) ||
-        ([
+        (service != 'toggle' &&
+            const [
               'button',
               'input_button',
               'scene',
