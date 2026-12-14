@@ -38,6 +38,7 @@ void main() {
   late String user;
   late bool dropCall, removed;
   Completer<int>? delayed;
+  Completer<void>? areaRequest, areaResponse;
   Completer<void>? bothAuthenticating;
   Completer<void>? primaryClosed;
   Completer<int>? templateStarted;
@@ -57,6 +58,7 @@ void main() {
     adminOnly = false;
     deniedEvent = null;
     delayed = null;
+    areaRequest = areaResponse = null;
     bothAuthenticating = null;
     primaryClosed = null;
     user = 'panel';
@@ -137,6 +139,8 @@ void main() {
           case 'config/entity_registry/list_for_display':
             result = {'entities': []};
           case 'config/area_registry/list':
+            areaRequest?.complete();
+            if (areaResponse != null) await areaResponse!.future;
             result = [
               {'area_id': 'kitchen', 'name': 'Kitchen'},
             ];
@@ -396,10 +400,27 @@ void main() {
     }
     final ready = Completer<void>();
     client.onRegistry = ready.complete;
+    areaRequest = Completer<void>();
+    areaResponse = Completer<void>();
+    final pending = Completer<void>();
+    client.onInvalidated = pending.complete;
     for (var i = 0; i < 6; i++) {
       invalidate('area_registry_updated');
     }
+    await pending.future.timeout(const Duration(seconds: 2));
+    expect(client.supportsControls, isTrue);
+    expect(client.canWrite, isFalse);
+    await expectLater(
+      runner.run(card, 480, 'toggle'),
+      throwsA(isA<HaFailure>()),
+    );
+    await areaRequest!.future.timeout(const Duration(seconds: 2));
+    expect(client.registryPending, isTrue);
+    expect(client.supportsControls, isTrue);
+    expect(client.canWrite, isFalse);
+    areaResponse!.complete();
     await ready.future.timeout(const Duration(seconds: 2));
+    expect(client.canWrite, isTrue);
     expect(
       requests.where((c) => c['type'] == 'config/area_registry/list'),
       hasLength(2),

@@ -124,7 +124,7 @@ class _EntityCardState extends State<EntityCard> {
   }
 
   Future<void> _send(String service, Json data, {bool confirm = false}) async {
-    if (runner.client.refreshing) return;
+    if (runner.client.refreshing || runner.client.registryPending) return;
     if (confirm && !await _confirm('${pretty(service)} ${card.id}?')) return;
     if (!mounted) return;
     try {
@@ -266,17 +266,17 @@ class _EntityCardState extends State<EntityCard> {
     final p = entity == null
         ? null
         : EntityPresenter(card.id, entity, client.registry, options: opts);
+    final showControls = client.refreshing || client.registryPending
+        ? client.supportsControls && !runner.readOnly && !card.readOnly
+        : runner.canAct(card, width);
     if (widget.sheet && p != null) {
       return MoreInfo(
         client: client,
         presenter: p,
-        canWrite: runner.canAct(card, width),
+        canWrite: showControls,
         send: _send,
       );
     }
-    final showControls = client.refreshing
-        ? client.supportsControls && !runner.readOnly && !card.readOnly
-        : runner.canAct(card, width);
     final configured = cardColor(
       opts['color'],
       dark: colors.brightness == Brightness.dark,

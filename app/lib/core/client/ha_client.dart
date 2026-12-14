@@ -116,9 +116,11 @@ class HaClient {
   void Function()? onRegistry;
   RegistryStore registry = RegistryStore.from({});
   String? get userId => metadata['auth/current_user']?['id'] as String?;
-  bool get registryPending => invalidated.any(registryCommands.containsKey);
+  // The dirty flags are consumed before the registry requests complete.
+  bool get registryPending =>
+      _loading || invalidated.any(registryCommands.containsKey);
   Timer? _debounce;
-  bool _loading = true;
+  bool _loading = false;
   String? _path;
   // Valid only for this socket and only with both invalidation streams.
   static const _cacheLimit = 5;
@@ -151,15 +153,13 @@ class HaClient {
       invalidated.contains('panels_updated') ||
       invalidated.contains('lovelace_updated');
   bool get refreshing => !closed && (switching || needsReload);
-  bool get canWrite => supportsControls && !refreshing;
+  bool get canWrite => supportsControls && !refreshing && !registryPending;
 
-  // Keep the same control layout while a dashboard reload blocks writes.
+  // Keep controls mounted while a dashboard or registry refresh blocks writes.
   bool get supportsControls =>
       !readOnly &&
       _usable &&
       !_closed &&
-      !_loading &&
-      !registryPending &&
       userId != null &&
       registry.available &&
       metadata['get_config']?['recovery_mode'] == false;
@@ -522,6 +522,7 @@ class HaClient {
     bool recoverMissing,
     bool knownLovelace,
   ) async {
+    _loading = true;
     unawaited(
       _optional(
         'supported_features',

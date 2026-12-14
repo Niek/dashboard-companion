@@ -393,10 +393,10 @@ class _HomePageState extends State<HomePage> {
         ? 'Offline · read-only'
         : refreshing
         ? 'Refreshing…'
+        : widget.readOnly || !client.supportsControls
+        ? 'Read-only'
         : client.registryPending
         ? 'Updating…'
-        : widget.readOnly || !client.canWrite
-        ? 'Read-only'
         : 'Live';
 
     final showHome = !native && client.accessible('home') && !client.closed;

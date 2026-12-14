@@ -336,6 +336,67 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('registry updates during playback keep the scrolled page still', (
+    t,
+  ) async {
+    final client = _Client();
+    addTearDown(client.close);
+    await mount(t, client, {
+      'views': [
+        {
+          'type': 'sections',
+          'sections': [
+            {
+              'cards': [
+                for (var i = 0; i < 22; i++)
+                  {'type': 'heading', 'heading': 'Row $i'},
+                media,
+              ],
+            },
+          ],
+        },
+      ],
+    }, size: const Size(393, 817));
+    await t.scrollUntilVisible(find.byTooltip('Pause'), 200);
+    await t.drag(find.byType(CustomScrollView), const Offset(0, -180));
+    await t.pumpAndSettle();
+    final row = t.getTopLeft(find.text('Row 21'));
+    final card = t.getRect(find.byType(MediaPlayer));
+    final button = t.getCenter(find.byTooltip('Pause'));
+    expect(button.dy, lessThan(817));
+
+    client.invalidated.add('entity_registry_updated');
+    client.onInvalidated!();
+    client.store.apply({
+      'c': {
+        player: {
+          '+': {'s': 'idle'},
+        },
+      },
+    });
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('Row 21')), row);
+    expect(find.text('Updating…'), findsOneWidget);
+    expect(t.getRect(find.byType(MediaPlayer)), card);
+    expect(t.getCenter(find.byTooltip('Play')), button);
+    expect(client.canWrite, isFalse);
+    await t.tapAt(button);
+    await t.pumpAndSettle();
+    expect(client.sent, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
+
+    client.invalidated.clear();
+    client.onRegistry!();
+    await t.pumpAndSettle();
+    expect(find.text('Live'), findsOneWidget);
+    expect(t.getTopLeft(find.text('Row 21')), row);
+    expect(t.getRect(find.byType(MediaPlayer)), card);
+    expect(t.getCenter(find.byTooltip('Play')), button);
+    await t.tapAt(button);
+    await t.pumpAndSettle();
+    expect(client.sent.single.$2, 'media_play');
+  });
+
   final png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   );
