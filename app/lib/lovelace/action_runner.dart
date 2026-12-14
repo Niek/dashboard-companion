@@ -1,9 +1,17 @@
 import '../core/client/ha_client.dart';
 import '../core/models/entity.dart';
 import 'auto_dashboard.dart';
+import 'climate.dart';
 import 'visibility.dart';
 
-const toggles = {'light', 'switch', 'fan', 'input_boolean'};
+const toggles = {
+  'light',
+  'switch',
+  'fan',
+  'input_boolean',
+  'humidifier',
+  'climate',
+};
 
 enum Tap { none, info, toggle }
 
@@ -152,6 +160,23 @@ bool allowedService(String id, Entity entity, String service, Json data) {
   final domain = domainOf(id);
   final attrs = entity.attributes;
   if (entity.state == 'unavailable') return false;
+  if (domain == 'climate') {
+    if (service == 'toggle') {
+      return data.isEmpty &&
+          hasClimateFeature(entity, 128 | 256) &&
+          hvacModes(entity).contains('off');
+    }
+    if (service == 'set_hvac_mode') {
+      return data.length == 1 && hvacModes(entity).contains(data['hvac_mode']);
+    }
+  }
+  if (domain == 'climate' || domain == 'humidifier' && service != 'toggle') {
+    final target = ClimateTarget.from(domain, entity);
+    return target != null &&
+        service == target.service &&
+        data.length == 1 &&
+        target.accepts(data[target.field]);
+  }
   if (domain == 'media_player') {
     final features = attrs['supported_features'];
     if (features is! int ||

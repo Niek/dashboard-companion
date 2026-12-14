@@ -4,6 +4,7 @@ import '../core/models/entity.dart';
 import '../state/registry_store.dart';
 import '../ui/icons/mdi.dart';
 import 'auto_dashboard.dart';
+import 'climate.dart';
 
 String pretty(String text) => text.isEmpty
     ? text
@@ -39,6 +40,24 @@ class EntityPresenter {
   }
 
   String get tileValue {
+    if ((domain == 'climate' || domain == 'humidifier') &&
+        state != 'unavailable' &&
+        state != 'unknown') {
+      final current = domain == 'climate'
+          ? 'current_temperature'
+          : 'current_humidity';
+      final raw = options['state_content'] ?? ['state', current];
+      final fields = raw is List ? raw : [raw];
+      final reading = climateReading(attrs[current]);
+      final parts = [
+        for (final field in fields)
+          if (field == 'state')
+            value
+          else if (field == current && reading != null)
+            formatTarget(reading),
+      ];
+      if (parts.isNotEmpty) return parts.join(' · ');
+    }
     final level = attrs['brightness'];
     if (domain == 'light' &&
         state == 'on' &&
@@ -49,6 +68,13 @@ class EntityPresenter {
       return '${(level * 100 / 255).round().clamp(1, 100)}%';
     }
     return value;
+  }
+
+  String formatTarget(num value) {
+    final unit = domain == 'humidifier'
+        ? '%'
+        : attrs['temperature_unit'] ?? '°';
+    return '${value % 1 == 0 ? value.toInt() : value}$unit';
   }
 
   String get value {
@@ -64,17 +90,19 @@ class EntityPresenter {
     return unit == null ? text : '$text $unit';
   }
 
-  bool get active => const [
-    'on',
-    'open',
-    'playing',
-    'heat',
-    'cool',
-    'heating',
-    'cooling',
-    'unlocked',
-    'home',
-  ].contains(state);
+  bool get active => domain == 'climate'
+      ? colorActive
+      : const [
+          'on',
+          'open',
+          'playing',
+          'heat',
+          'cool',
+          'heating',
+          'cooling',
+          'unlocked',
+          'home',
+        ].contains(state);
 
   // Lovelace stateActive also colours readings, including zero, and buttons
   // that have never been pressed. Keep switch values tied to active above.
@@ -146,6 +174,10 @@ class EntityPresenter {
       'switch' => active ? 'toggle-switch' : 'toggle-switch-off-outline',
       'cover' => active ? 'window-shutter-open' : 'window-shutter',
       'climate' => 'thermostat',
+      'humidifier' =>
+        attrs['device_class'] == 'dehumidifier'
+            ? 'air-humidifier-off'
+            : 'air-humidifier',
       'fan' => 'fan',
       'media_player' => 'speaker',
       'camera' => 'cctv',

@@ -10,10 +10,30 @@ const supportedFeatures = {
   'cover-position',
   'cover-open-close',
   'light-brightness',
+  'target-temperature',
+  'climate-hvac-modes',
+  'target-humidity',
+  'humidifier-toggle',
   'media-player-playback',
   'media-player-volume-slider',
   'media-player-volume-buttons',
 };
+
+// Standalone thermostat and humidifier cards supply their own setpoint control.
+List<Json> _climateFeatures(bool thermostat, List<Json> features) {
+  final types = features.map((f) => f['type']).toSet();
+  final target = thermostat ? 'target-temperature' : 'target-humidity';
+  return [
+    if (!types.contains(target)) {'type': target},
+    ...features,
+    if (thermostat && !types.contains('climate-hvac-modes'))
+      {'type': 'climate-hvac-modes', 'style': 'dropdown'},
+    if (!thermostat &&
+        !types.contains('humidifier-toggle') &&
+        !types.contains('toggle'))
+      {'type': 'humidifier-toggle'},
+  ];
+}
 
 List<dynamic> conditions(Json node, [List<dynamic> parent = const []]) => [
   ...parent,
@@ -73,6 +93,8 @@ class CardNormalizer {
     'conditional',
     'heading',
     'tile',
+    'thermostat',
+    'humidifier',
     'button',
     'shortcut',
     'entity',
@@ -124,6 +146,15 @@ class CardNormalizer {
     final locked = readOnly || !known || source['read_only'] == true;
     final issues = <String>[];
     var kind = mini ? 'media-control' : original;
+    final thermostat = original == 'thermostat';
+    final climateCard = thermostat || original == 'humidifier';
+    if (climateCard) {
+      final domain = thermostat ? 'climate' : 'humidifier';
+      kind = RegExp('^$domain[.][a-z0-9_]+\$').hasMatch(id)
+          ? 'tile'
+          : 'placeholder';
+      if (kind == 'placeholder') issues.add('Invalid $domain entity');
+    }
     if (mini) issues.add('Uses standard media controls');
     if (kind == 'picture-glance') {
       issues.add('Entities shown as read-only rows');
@@ -191,14 +222,14 @@ class CardNormalizer {
       kind = 'placeholder';
       issues.add('Missing entity list');
     }
-    for (final feature in objects(source['features'])) {
+    final features = objects(source['features']);
+    for (final feature in features) {
       if (kind != 'tile' || !supportedFeatures.contains(feature['type'])) {
         issues.add('Unsupported feature');
       }
     }
     for (final key in [
       'card_mod',
-      'state_content',
       'show_header_toggle',
       'header',
       'footer',
@@ -206,6 +237,21 @@ class CardNormalizer {
       'theme',
     ]) {
       if (source.containsKey(key)) issues.add(key);
+    }
+    if (source.containsKey('state_content')) {
+      final raw = source['state_content'];
+      final fields = raw is List ? raw : [raw];
+      final current = id.startsWith('climate.')
+          ? 'current_temperature'
+          : id.startsWith('humidifier.')
+          ? 'current_humidity'
+          : null;
+      if (kind != 'tile' ||
+          current == null ||
+          fields.isEmpty ||
+          fields.any((field) => field != 'state' && field != current)) {
+        issues.add('state_content');
+      }
     }
     if (source.containsKey('color') &&
         (!const [
@@ -255,7 +301,12 @@ class CardNormalizer {
     final spec = CardSpec(
       id,
       inheritedReadOnly: locked,
-      options: {...source, 'type': kind, 'visibility': rules},
+      options: {
+        ...source,
+        'type': kind,
+        'visibility': rules,
+        if (climateCard) 'features': _climateFeatures(thermostat, features),
+      },
     );
     final result = NormalizedCard(
       path,
@@ -267,7 +318,7 @@ class CardNormalizer {
           ? Support.unsupported
           : issues.isNotEmpty
           ? Support.simplified
-          : kind == 'shortcut' || auto != null
+          : kind == 'shortcut' || auto != null || climateCard
           ? Support.adapted
           : Support.supported,
       issues,

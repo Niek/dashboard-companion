@@ -36,14 +36,35 @@ class MoreInfo extends StatelessWidget {
     final p = presenter;
     bool allows(String service) => allowedService(p.id, p.entity, service, {});
     if (!canWrite || p.state == 'unavailable') return null;
-    if (allows('toggle')) {
-      return SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Power'),
-        value: p.active,
-        onChanged: (_) => send('toggle', {}),
+    Widget power() => SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Power'),
+      value: p.active,
+      onChanged: (_) => send('toggle', {}),
+    );
+    if (p.domain == 'climate' || p.domain == 'humidifier') {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (allows('toggle')) power(),
+          TileFeature(
+            type: p.domain == 'climate'
+                ? 'target-temperature'
+                : 'target-humidity',
+            presenter: p,
+            send: send,
+          ),
+          if (p.domain == 'climate')
+            TileFeature(
+              type: 'climate-hvac-modes',
+              options: const {'style': 'dropdown'},
+              presenter: p,
+              send: send,
+            ),
+        ],
       );
     }
+    if (allows('toggle')) return power();
     if (p.domain == 'cover') {
       return Wrap(
         spacing: 8,
@@ -126,7 +147,12 @@ class MoreInfo extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        Text(p.value, style: theme.textTheme.headlineSmall),
+        Text(
+          p.domain == 'climate' || p.domain == 'humidifier'
+              ? p.tileValue
+              : p.value,
+          style: theme.textTheme.headlineSmall,
+        ),
         Text('Changed $elapsed', style: theme.textTheme.bodySmall),
         const SizedBox(height: 16),
         if (p.domain == 'media_player')

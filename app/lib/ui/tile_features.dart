@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../lovelace/action_runner.dart';
+import '../lovelace/climate.dart';
 import '../lovelace/entity_presenter.dart';
 import '../core/models/entity.dart';
 
@@ -24,18 +25,177 @@ class TileFeature extends StatelessWidget {
     required this.send,
     this.accent,
     this.controls,
+    this.options = const {},
   });
   final String type;
   final EntityPresenter presenter;
   final Send send;
   final Color? accent;
   final List? controls;
+  final Json options;
+
+  IconData _modeIcon(String mode) => switch (mode) {
+    'off' => Icons.power_settings_new,
+    'heat' => Icons.local_fire_department,
+    'cool' => Icons.ac_unit,
+    'dry' => Icons.water_drop_outlined,
+    'fan_only' => Icons.air,
+    'heat_cool' => Icons.thermostat,
+    _ => Icons.auto_mode,
+  };
+
+  Widget _modeSelector(BuildContext context) {
+    final p = presenter;
+    final supported = hvacModes(p.entity);
+    final requested = options['hvac_modes'];
+    final modes = !options.containsKey('hvac_modes')
+        ? supported
+        : requested is List
+        ? requested
+              .whereType<String>()
+              .where(supported.contains)
+              .toSet()
+              .toList()
+        : const <String>[];
+    if (modes.isEmpty) return const SizedBox.shrink();
+    void select(String? mode) {
+      if (mode != null && mode != p.state) {
+        send('set_hvac_mode', {'hvac_mode': mode});
+      }
+    }
+
+    if (options['style'] == 'dropdown') {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: DropdownButton<String>(
+          isExpanded: true,
+          underline: const SizedBox.shrink(),
+          value: modes.contains(p.state) ? p.state : null,
+          hint: const Text('Mode'),
+          items: [
+            for (final mode in modes)
+              DropdownMenuItem(
+                value: mode,
+                child: Row(
+                  children: [
+                    Icon(_modeIcon(mode), size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        pretty(mode),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: select,
+        ),
+      );
+    }
+    return Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        for (final mode in modes)
+          IconButton.filledTonal(
+            isSelected: mode == p.state,
+            tooltip: pretty(mode),
+            onPressed: () => select(mode),
+            icon: Icon(_modeIcon(mode)),
+          ),
+      ],
+    );
+  }
+
+  Widget _targetControl(BuildContext context) {
+    final p = presenter;
+    final target = ClimateTarget.from(p.domain, p.entity);
+    if (target == null) return const SizedBox.shrink();
+    Future<void> submit(num value) =>
+        send(target.service, {target.field: target.rounded(value)});
+    final label = Text(
+      p.formatTarget(target.current),
+      style: Theme.of(context).textTheme.titleMedium,
+    );
+    if (options['style'] == 'slider') {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          label,
+          LiveSlider(
+            activeColor: accent,
+            min: target.min.toDouble(),
+            max: target.max.toDouble(),
+            current: target.current.toDouble(),
+            step: target.step.toDouble(),
+            submit: submit,
+          ),
+        ],
+      );
+    }
+    Widget adjust(bool up) {
+      final next = target.rounded(
+        target.current + (up ? target.step : -target.step),
+      );
+      return IconButton.filledTonal(
+        tooltip: '${up ? "Increase" : "Decrease"} target ${target.field}',
+        onPressed: target.accepts(next) ? () => submit(next) : null,
+        icon: Icon(up ? Icons.add : Icons.remove),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: LayoutBuilder(
+        builder: (_, box) {
+          final down = adjust(false), up = adjust(true);
+          if (box.maxWidth < 150) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                label,
+                Wrap(children: [down, up]),
+              ],
+            );
+          }
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              down,
+              Flexible(
+                child: SizedBox(
+                  width: 82,
+                  child: Center(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                  ),
+                ),
+              ),
+              up,
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = presenter;
     bool allows(String service, [Map<String, dynamic> data = const {}]) =>
         allowedService(p.id, p.entity, service, data);
+    if (type == 'climate-hvac-modes' && p.domain == 'climate') {
+      return _modeSelector(context);
+    }
+    if (type == 'target-temperature' && p.domain == 'climate' ||
+        type == 'target-humidity' && p.domain == 'humidifier') {
+      return _targetControl(context);
+    }
     if (p.domain == 'media_player' && type.startsWith('media-player-')) {
       final muted = p.attrs['is_volume_muted'];
       final level = p.attrs['volume_level'];
@@ -160,7 +320,9 @@ class TileFeature extends StatelessWidget {
         );
       }
     }
-    if (type == 'toggle' && allows('toggle')) {
+    if ((type == 'toggle' ||
+            type == 'humidifier-toggle' && p.domain == 'humidifier') &&
+        allows('toggle')) {
       return Switch(
         value: p.active,
         activeTrackColor: accent,

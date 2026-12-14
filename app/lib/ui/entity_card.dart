@@ -578,6 +578,7 @@ class _EntityCardState extends State<EntityCard> {
             TileFeature(
               key: ValueKey((card.id, i, f['type'], runner)),
               type: label(f['type']),
+              options: f,
               controls: f.containsKey('controls')
                   ? (f['controls'] is List ? f['controls'] as List : const [])
                   : null,

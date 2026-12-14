@@ -43,7 +43,7 @@ Dashboard Companion tried local and public connections in parallel. Home Assista
 ## What's supported
 
 - **Views & layouts:** Lovelace sections, grids, stacks, headings, badges, view headers and conditional visibility rules, plus Areas dashboards and the native **Home** floor/area view (grid or list).
-- **Cards & controls:** Tiles (toggle, brightness sliders, draggable blind position, playback and volume), buttons, entities, Markdown, weather forecasts, still picture/camera cards with pinch-to-zoom, media players (including `custom:mini-media-player` as a standard player) and `custom:auto-entities`.
+- **Cards & controls:** Tiles (toggle, brightness sliders, draggable blind position, playback and volume), [thermostats and humidifiers](docs/guide.md#thermostats-and-humidifiers), buttons, entities, Markdown, weather forecasts, still picture/camera cards with pinch-to-zoom, media players (including `custom:mini-media-player` as a standard player) and `custom:auto-entities`.
 - **Good to know:** Custom themes, `card_mod`, live video streams and most third-party custom cards aren't supported. Unsupported cards degrade cleanly instead of breaking the rest of your dashboard.
 
 See the [dashboard & usage guide](docs/guide.md) for supported YAML options, colours, local/public connection details and account management.

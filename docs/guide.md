@@ -17,6 +17,7 @@ Use HTTPS whenever possible. HTTP requires explicit permission for a local IP ad
 - **View an image.** Tap a picture or its full-screen icon, then pinch to zoom and drag to pan. A configured tap action takes precedence. Open a camera or image tile in Home to see its picture. Scrolling back can show the same camera snapshot from memory — use the refresh button to get a new still.
 - **Check the weather.** The `weather-forecast` card shows current conditions and up to five forecast periods. Set `forecast_type` to `daily`, `hourly` or `twice_daily`. Use `show_current: false` or `show_forecast: false` to hide either section.
 - **Adjust a blind.** On tiles with `cover-position`, drag the blind up to open or down to close. The percentage shows how much is open. Release to send the position, or use the open, stop and close buttons when supported.
+- **Adjust temperature or humidity.** Tap − or + to change the target by one device step. Use the mode selector to choose heating, cooling or another supported mode. Tap the device icon to toggle power when supported, or tap the name for all available controls.
 - **Control music.** Use the − and + buttons beside the playback controls to adjust volume. Tap the player name for a precise volume slider when supported. The card shows artwork, track and artist when available.
 - **Browse an Areas dashboard.** Select it by its Home Assistant name, then tap a room to see its controls grouped by type. The native layout respects hidden areas, hidden entities and your saved ordering. Use Back to return to the floor overview.
 - **Switch layouts.** In Home, tap the list or grid icon in the top bar to switch between rows and tiles.
@@ -35,6 +36,22 @@ Active tiles also colour their switches, sliders and blind controls. Inactive en
 Set `header.layout` on the Lovelace view. The default is `center`. Use `start` for leading alignment or `responsive` to move badges beside the heading on screens at least 768 logical pixels wide. Markdown cards in the body keep their usual alignment.
 
 Badges wrap below the heading by default. Set `badges_position: top` or `badges_wrap: scroll` under `header` to put them above the heading or in a horizontal scrolling row. Badges alongside a responsive heading always wrap.
+
+### Thermostats and humidifiers
+
+Dashboard Companion displays `thermostat` and `humidifier` cards as native tiles. For an existing climate tile, you can show the measured temperature below its name and put the target and mode controls underneath.
+
+```yaml
+type: tile
+entity: climate.living_room
+state_content: [state, current_temperature]
+features:
+  - type: target-temperature
+  - type: climate-hvac-modes
+    style: dropdown
+```
+
+For humidifiers and dehumidifiers, use `current_humidity`, `target-humidity` and `humidifier-toggle`. Both target controls also support `style: slider`. The app uses the device's limits and step size. Thermostats with separate upper and lower targets don't have a single temperature control.
 
 ### Picture and music cards
 
