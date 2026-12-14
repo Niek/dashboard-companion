@@ -447,6 +447,7 @@ class _EntityCardState extends State<EntityCard> {
       );
     } else if (type == 'media-control' && p != null) {
       content = MediaPlayer(
+        tileWidth: widget.tileWidth,
         imageCache: widget.imageCache,
         presenter: p,
         client: client,

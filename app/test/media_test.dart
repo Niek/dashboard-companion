@@ -224,6 +224,41 @@ void main() {
     },
   );
 
+  testWidgets('player moves controls beside the track only on wide cards', (
+    t,
+  ) async {
+    final client = _Client();
+    await mount(t, client, {
+      'views': [
+        {
+          'type': 'sections',
+          'sections': [
+            {
+              'cards': [media],
+            },
+          ],
+        },
+      ],
+    }, size: const Size(640, 800));
+    final cover = find.byType(DashboardImage);
+    final pause = find.byTooltip('Pause');
+    final volume = find.byTooltip('Volume up');
+    final track = find.textContaining('A long song');
+    expect(t.getCenter(pause).dy, t.getCenter(cover).dy);
+    expect(t.getCenter(volume).dy, t.getCenter(cover).dy);
+    expect(
+      t.getRect(track).right,
+      lessThan(t.getRect(find.byTooltip('Previous track')).left),
+    );
+    expect(t.getRect(pause).right, lessThan(t.getRect(volume).left));
+
+    t.view.physicalSize = const Size(393, 800);
+    await t.pumpAndSettle();
+    expect(t.getRect(pause).top, greaterThan(t.getRect(cover).bottom));
+    expect(t.getCenter(volume).dy, t.getCenter(pause).dy);
+    expect(client.requests, [artwork]);
+  });
+
   testWidgets('Poco width keeps playback and native volume steps on one line', (
     t,
   ) async {

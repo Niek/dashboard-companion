@@ -12,12 +12,14 @@ class MediaPlayer extends StatelessWidget {
     required this.presenter,
     required this.client,
     required this.send,
+    this.tileWidth,
     this.header,
     this.imageCache,
   });
   final EntityPresenter presenter;
   final HaClient client;
   final Send? send;
+  final double? tileWidth;
   final Widget? header;
   final DashboardImageCache? imageCache;
 
@@ -41,6 +43,27 @@ class MediaPlayer extends StatelessWidget {
       presenter: p,
       send: submit!,
     );
+    final hasTrack =
+        available &&
+        (title.isNotEmpty || details.isNotEmpty || entityImage(p).isNotEmpty);
+    final controls = submit != null && header != null
+        ? Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            children: [
+              feature('media-player-playback'),
+              feature('media-player-volume-buttons'),
+            ],
+          )
+        : null;
+    // Padding, artwork, two gaps, six buttons and the gap between groups.
+    const fixedWidth = 16 + 60 + 2 * 12 + 6 * 48 + 16;
+    final inline =
+        hasTrack &&
+        controls != null &&
+        (tileWidth ?? 0) >=
+            fixedWidth + 9 * MediaQuery.textScalerOf(context).scale(16);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Column(
@@ -48,16 +71,13 @@ class MediaPlayer extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?header,
-          if (available &&
-              (title.isNotEmpty ||
-                  details.isNotEmpty ||
-                  entityImage(p).isNotEmpty))
+          if (hasTrack)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
                   Flexible(
-                    flex: 2,
+                    flex: inline ? 0 : 2,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(9),
                       child: ConstrainedBox(
@@ -74,7 +94,7 @@ class MediaPlayer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  SizedBox(width: inline ? 12 : 8),
                   Expanded(
                     flex: 5,
                     child: Column(
@@ -100,20 +120,12 @@ class MediaPlayer extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (inline) ...[const SizedBox(width: 12), controls],
                 ],
               ),
             ),
-          if (submit != null && header != null)
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 16,
-              children: [
-                feature('media-player-playback'),
-                feature('media-player-volume-buttons'),
-              ],
-            )
-          else if (submit != null) ...[
+          if (controls != null && !inline) controls,
+          if (submit != null && header == null) ...[
             feature('media-player-playback'),
             feature('media-player-volume-slider'),
           ],
