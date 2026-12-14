@@ -352,12 +352,15 @@ class TileFeature extends StatelessWidget {
       if (current is num &&
           current.isFinite &&
           allows('turn_on', {'brightness': 50})) {
-        return LiveSlider(
-          activeColor: accent,
-          min: 1,
-          max: 255,
-          current: current.toDouble(),
-          submit: (value) => send('turn_on', {'brightness': value.round()}),
+        return Semantics(
+          label: 'Brightness',
+          child: LiveSlider(
+            activeColor: accent,
+            min: 1,
+            max: 255,
+            current: current.toDouble(),
+            submit: (value) => send('turn_on', {'brightness': value.round()}),
+          ),
         );
       }
     }

@@ -64,7 +64,16 @@ class MoreInfo extends StatelessWidget {
         ],
       );
     }
-    if (allows('toggle')) return power();
+    if (allows('toggle')) {
+      if (p.domain != 'light') return power();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          power(),
+          TileFeature(type: 'light-brightness', presenter: p, send: send),
+        ],
+      );
+    }
     if (p.domain == 'cover') {
       return Wrap(
         spacing: 8,
@@ -147,12 +156,7 @@ class MoreInfo extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        Text(
-          p.domain == 'climate' || p.domain == 'humidifier'
-              ? p.tileValue
-              : p.value,
-          style: theme.textTheme.headlineSmall,
-        ),
+        Text(p.tileValue, style: theme.textTheme.headlineSmall),
         Text('Changed $elapsed', style: theme.textTheme.bodySmall),
         const SizedBox(height: 16),
         if (p.domain == 'media_player')

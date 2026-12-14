@@ -9,6 +9,7 @@ import 'package:dashboard_companion/lovelace/inventory.dart';
 import 'package:dashboard_companion/state/layout_cache.dart';
 import 'package:dashboard_companion/ui/entity_card.dart';
 import 'package:dashboard_companion/ui/home.dart';
+import 'package:dashboard_companion/ui/more_info.dart';
 import 'package:dashboard_companion/ui/tile_features.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -337,6 +338,59 @@ void main() {
     expect(find.text('Tab 3'), findsOneWidget);
     await mount(t, client, config('unknown-icon'), size: phone);
     expect(find.text('Tab 3'), findsOneWidget);
+  });
+
+  testWidgets('light details keep power and control live brightness', (
+    t,
+  ) async {
+    final client = _LightClient();
+    addTearDown(client.close);
+    client.store.apply({
+      'a': {
+        'light.ceiling': state('on', 'Ceiling', {
+          'brightness': 170,
+          'supported_color_modes': ['color_temp'],
+        }),
+      },
+    });
+    await mount(t, client, fixture(), size: const Size(480, 480));
+    await t.tap(find.text('Ceiling'));
+    await t.pumpAndSettle();
+
+    final sheet = find.byType(MoreInfo);
+    final slider = find.descendant(of: sheet, matching: find.byType(Slider));
+    expect(find.widgetWithText(SwitchListTile, 'Power'), findsOneWidget);
+    expect(t.widget<Slider>(slider).value, 170);
+    expect(find.widgetWithText(MoreInfo, '67%'), findsOneWidget);
+    await t.drag(slider, const Offset(250, 0));
+    await t.pumpAndSettle();
+    expect(client.levels.last, 255);
+
+    client.store.apply({
+      'c': {
+        'light.ceiling': {
+          '+': {
+            'a': {'brightness': 51},
+          },
+        },
+      },
+    });
+    await t.pump();
+    expect(t.widget<Slider>(slider).value, 51);
+    expect(find.widgetWithText(MoreInfo, '20%'), findsOneWidget);
+  });
+
+  testWidgets('on/off lights only show power in details', (t) async {
+    final client = panel();
+    addTearDown(client.close);
+    await mount(t, client, fixture());
+    await t.tap(find.text('Wall'));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(SwitchListTile, 'Power'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(MoreInfo), matching: find.byType(Slider)),
+      findsNothing,
+    );
   });
 
   testWidgets('light tiles use live brightness only when on', (t) async {
