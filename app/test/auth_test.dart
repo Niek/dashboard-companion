@@ -184,7 +184,7 @@ void main() {
         {'name': 'House', 'url': origin, 'external': 'https://example.org/'},
         {
           'name': 'Other',
-          'url': 'http://example.org',
+          'url': 'http://192.168.1.12:8123',
           'external': 'https://example.org',
         },
         {
@@ -193,7 +193,42 @@ void main() {
           'external': 'https://name:pw@example.org',
         },
       ]);
-      expect(list.map((s) => s.origin), ['https://example.org', origin]);
+      expect(list.single.origin, 'https://example.org');
+      expect(list.single.name, 'House');
+    },
+  );
+
+  test(
+    'discovery prefers HTTPS and keeps distinct servers with the same name',
+    () {
+      final list = Discovery.parse([
+        {'name': 'Home', 'url': origin, 'external': 'https://one.example.org'},
+        {
+          'name': 'Home',
+          'url': 'https://two.example.org/',
+          'external': 'http://192.168.1.12:8123',
+        },
+      ]);
+      expect(list.map((s) => s.origin), [
+        'https://one.example.org',
+        'https://two.example.org',
+      ]);
+    },
+  );
+
+  test(
+    'discovery keeps local-only servers and rejects invalid alternatives',
+    () {
+      final list = Discovery.parse([
+        {'name': 'Local', 'url': origin},
+        {
+          'name': 'Cabin',
+          'url': 'http://192.168.1.20:8123',
+          'external': 'https://example.org/?token=data',
+        },
+        {'name': 'Unsafe', 'url': 'http://example.org'},
+      ]);
+      expect(list.map((s) => s.origin), [origin, 'http://192.168.1.20:8123']);
     },
   );
 }

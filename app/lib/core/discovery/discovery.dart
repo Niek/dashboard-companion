@@ -13,21 +13,25 @@ class Discovery {
     final seen = <String>{};
     final servers = <Server>[];
     for (final row in entries.cast<Map>()) {
+      // One announcement represents one server. Prefer its public HTTPS
+      // origin for sign-in so the local route can be verified afterwards.
+      String? origin;
       for (final url in [row['external'], row['url']].whereType<String>()) {
         try {
           socketEndpoint(url, allowLocalHttp: true);
-          final origin = Uri.parse(url).origin;
-          if (seen.add(origin)) {
-            servers.add((
-              name: row['name'] as String,
-              origin: origin,
-              version: row['version'] as String? ?? '',
-            ));
-          }
+          final uri = Uri.parse(url.trim());
+          origin = uri.origin;
+          if (uri.isScheme('https')) break;
         } on FormatException {
           continue;
         }
       }
+      if (origin == null || !seen.add(origin)) continue;
+      servers.add((
+        name: row['name'] as String,
+        origin: origin,
+        version: row['version'] as String? ?? '',
+      ));
     }
     return servers;
   }
