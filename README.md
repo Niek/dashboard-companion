@@ -21,7 +21,7 @@
 
 ## Why Dashboard Companion?
 
-Dashboard Companion renders your dashboards natively, so you can start using them without waiting for a WebView to load. On a Shelly wall panel, [six live tiles appeared in **3.15 seconds**](benchmark.md), compared with 17.86 seconds in the official Home Assistant Companion app.
+Dashboard Companion renders your dashboards natively, so you can start using them without waiting for a WebView to load. On a Shelly Wall Display, [six tile values appeared in **2.00 seconds**](benchmark.md) from a cold start.
 
 - **Works with the dashboards you already have.** Open your existing Lovelace dashboards, browse an Areas dashboard room by room, or use the built-in **Home** view that groups devices and sensors by floor and area automatically.
 - **Fast at home and away.** Sign in at home over HTTPS to discover your local address. With both addresses saved, the app tries both in parallel and uses the first to authenticate. No Wi-Fi name or location permission is required.
@@ -30,15 +30,15 @@ Dashboard Companion renders your dashboards natively, so you can start using the
 
 ## How fast is it?
 
-We measured both apps on a Shelly Wall Display (`Jenna`, Android 11) loading the same seven-tab Lovelace dashboard over Wi-Fi. The table shows medians across five rounds.
+On a Shelly Wall Display (`Jenna`, Android 11), Dashboard Companion showed all six tile values **14.4 seconds sooner than Panel Assistant** and **15.3 seconds sooner than Home Assistant Companion** on a cold start.
 
-| Measurement | Dashboard Companion | Home Assistant Companion | Improvement |
+| Median time | Dashboard Companion | Panel Assistant | Home Assistant Companion |
 |:--|--:|--:|--:|
-| Cold start to live tiles | **3.15 s** | 17.86 s | **82% less time** (−14.7 s) |
-| Switch tab: lights → covers | **315 ms** | 1,364 ms | **4.3× faster** |
-| Switch tab: covers → lights | **214 ms** | 974 ms | **4.6× faster** |
+| Cold start to six visible values | **2.00 s** | 16.42 s | 17.32 s |
+| Lights → Fans | **149 ms** | 451 ms | 376 ms |
+| Fans → Lights | **148 ms** | 452 ms | 369 ms |
 
-Dashboard Companion tried local and public connections in parallel. Home Assistant Companion used public HTTPS throughout. [See the full benchmarks and test setup](benchmark.md).
+Each app loaded the same two-tab Lovelace dashboard over the same connection. The server had 2,000 test entities. Panel Assistant's built-in renderer filtered the feed to the 12 entities used across both tabs. We measured six cold starts and six switches in each direction per app. [See all runs, app versions and test setup](benchmark.md).
 
 ## What's supported
 
