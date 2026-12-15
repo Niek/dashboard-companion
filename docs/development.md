@@ -86,6 +86,27 @@ On 12 December 2026, a Poco F1 running ARM64 release builds against the same liv
 
 The app caches up to five dashboards per connection. It requires successful panel and Lovelace event subscriptions before reuse. A targeted update evicts that dashboard, a panel change clears the cache, and reconnect starts empty. The encrypted preview on disk still contains only geometry.
 
+### Filtered startup on Shelly
+
+**Decision — keep the full entity feed.** We reverted the filtering prototype. It showed six tiles 253 ms sooner (10.4%), but increased total processing time and added 85 net lines of client code to discover dependencies and manage overlapping subscriptions. The startup gain did not justify the extra work and complexity.
+
+The prototype used `subscribe_entities.entity_ids` to request entities referenced across all tabs of a saved Lovelace dashboard. Home, Areas and local `auto-entities` include rules used the full feed from the start. The first dynamic template result, dashboard switch or reload triggered a full subscription if needed. The prototype kept the filtered feed active until the replacement snapshot arrived. A separate Shelly replay verified that an initially empty template gained a row, received a state update and showed the updated value after switching back and refreshing.
+
+On 15 December 2026 we compared ARM64 release builds on a Shelly Jenna (Android 11) with timings enabled. A private WebSocket replay through ADB used one recorded state per entity, a reconstructed registry, the same Lovelace configuration and simulated template and weather replies. We warmed the layout, then force-stopped the benchmark app before each of five cold starts per build. The baseline was `392d51b`. This comparison excludes live login, route selection and Home Assistant server load.
+
+| Median time | Full feed | Filtered startup |
+|---|---:|---:|
+| Launch to six tiles with values | 2,424 ms | 2,171 ms |
+| Launch to tiles with clock | 2,472 ms | 2,263 ms |
+| Authentication complete to dashboard connected | 618 ms | 442 ms |
+| First switch to Home | 619 ms | 640 ms |
+| Cached return to Lovelace | 229 ms | 233 ms |
+| Refresh Lovelace | 113 ms | 113 ms |
+
+We sampled the display roughly every 50 ms for the first two rows. Navigation times run from selection to Flutter's frame callback. The first snapshot shrank from 3,648 states to 74. The template then triggered a full snapshot, which took another 243 ms of decoding and state application on the UI isolate. Total measured large-message decoding and snapshot work rose from 329 to 420 ms.
+
+We also tested two other ways to time the full subscription. Fetching the full feed as soon as the template subscribed delayed the clock to 2,545 ms. Waiting for non-empty rows pushed the first switch to Home to 1,056 ms because the template stayed empty until the switch.
+
 ### Offline Mac release benchmark
 
 Run [benchmark.dart](../app/tool/benchmark.dart) in a temporary macOS project. It uses the mobile app's widgets and synthetic data. It opens a local window, prints results and exits. It needs no Home Assistant credentials, network connection to a server or paired devices.
