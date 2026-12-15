@@ -147,7 +147,7 @@ void main() {
       ]);
       expect(client.sent.last.$3, {'is_volume_muted': true});
       expect(find.byType(Slider), findsNothing);
-      for (final (label, level) in [('Volume down', .37), ('Volume up', .47)]) {
+      for (final (label, level) in [('Volume down', .37), ('Volume up', .42)]) {
         await t.tap(find.byTooltip(label));
         await t.pumpAndSettle();
         expect(client.sent.last.$2, 'volume_set');

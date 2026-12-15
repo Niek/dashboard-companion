@@ -280,6 +280,17 @@ class _HomePageState extends State<HomePage> {
     actions = ActionRunner(
       client,
       readOnly: widget.readOnly,
+      onUnconfirmed: () {
+        if (mounted && actions.active && !client.closed) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'No confirmation from Home Assistant. Check the current state.',
+              ),
+            ),
+          );
+        }
+      },
       navigate: (path) {
         if (!_link(path)) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -297,7 +308,10 @@ class _HomePageState extends State<HomePage> {
         _changed();
       }
     };
-    client.onClosed = _changed;
+    client.onClosed = () {
+      actions.feedback.clear();
+      _changed();
+    };
     client.onRegistry = () {
       _homeGroups = null;
       _changed();

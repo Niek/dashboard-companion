@@ -1,5 +1,6 @@
 import '../core/client/ha_client.dart';
 import '../core/models/entity.dart';
+import 'action_feedback.dart';
 import 'auto_dashboard.dart';
 import 'climate.dart';
 import 'visibility.dart';
@@ -108,6 +109,7 @@ class CardSpec {
   final String id;
   final Json options;
   final bool inheritedReadOnly;
+  String get feedbackId => id.isEmpty ? options.toString() : id;
   bool get readOnly =>
       inheritedReadOnly ||
       options['read_only'] == true ||
@@ -296,17 +298,26 @@ bool allowedService(String id, Entity entity, String service, Json data) {
 }
 
 class ActionRunner {
-  ActionRunner(this.client, {required this.readOnly, this.navigate})
-    : _selection = client.selection;
+  ActionRunner(
+    this.client, {
+    required this.readOnly,
+    this.navigate,
+    void Function()? onUnconfirmed,
+  }) : _selection = client.selection,
+       feedback = ActionFeedback(client.store, onUnconfirmed);
   final int _selection;
   bool _active = true;
   bool get active => _active && client.selection == _selection;
-  void retire() => _active = false;
+  void retire() {
+    _active = false;
+    feedback.clear();
+  }
+
   final void Function(String)? navigate;
 
   final HaClient client;
   final bool readOnly;
-  final _pending = <String>{};
+  final ActionFeedback feedback;
 
   bool canAct(CardSpec card, double width) =>
       active &&
@@ -348,10 +359,40 @@ class ActionRunner {
         }
       }
     }
-    await client.perform(
-      action['perform_action'] ?? action['service'],
-      target,
-      data,
+    final String name = action['perform_action'] ?? action['service'];
+    final service = name.split('.').last;
+    final targetIds = target?['entity_id'];
+    final targetId = targetIds is List && targetIds.length == 1
+        ? targetIds.single
+        : targetIds;
+    final direct =
+        targetId is String &&
+        target!.length == 1 &&
+        data?['entity_id'] == null &&
+        name.startsWith('${domainOf(targetId)}.');
+    final payload = data ?? const <String, dynamic>{};
+    final predictable =
+        direct &&
+        targetId == card.id &&
+        allowedService(targetId, client.store[targetId]!, service, payload);
+    await feedback.send(
+      card.feedbackId,
+      predictable ? service : name,
+      payload,
+      () {
+        if (predictable &&
+            (!canAct(card, width) ||
+                !allowedService(
+                  card.id,
+                  client.store[card.id]!,
+                  service,
+                  payload,
+                ))) {
+          throw const HaFailure('Action unavailable.');
+        }
+        return client.perform(name, target, data);
+      },
+      predict: predictable,
     );
   }
 
@@ -363,8 +404,10 @@ class ActionRunner {
     bool confirmed = false,
   }) async {
     final id = card.id;
-    if (!canAct(card, width) ||
-        !allowedService(id, client.store[id]!, service, data) ||
+    bool valid() =>
+        canAct(card, width) &&
+        allowedService(id, client.store[id]!, service, data);
+    if (!valid() ||
         (service != 'toggle' &&
             const [
               'button',
@@ -373,14 +416,13 @@ class ActionRunner {
               'script',
               'lock',
             ].contains(domainOf(id)) &&
-            !confirmed) ||
-        !_pending.add(id)) {
+            !confirmed)) {
       throw const HaFailure('Action unavailable.');
     }
-    try {
-      await client.call(id, service, data);
-    } finally {
-      _pending.remove(id);
-    }
+    await feedback.send(id, service, data, () {
+      // A newer target may have waited for an earlier write to complete.
+      if (!valid()) throw const HaFailure('Action unavailable.');
+      return client.call(id, service, data);
+    });
   }
 }

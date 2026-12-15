@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/models/entity.dart';
+import '../core/timing.dart';
 import '../lovelace/action_runner.dart';
 import '../lovelace/card_color.dart';
 import '../lovelace/entity_presenter.dart';
@@ -49,6 +50,7 @@ class _EntityCardState extends State<EntityCard> {
 
   void _watch() {
     final store = runner.client.store;
+    stops.add(runner.feedback.watch(card.feedbackId, _changed));
     for (final id in {
       if (card.id.isNotEmpty) card.id,
       if (card.options['camera_image'] is String)
@@ -125,9 +127,17 @@ class _EntityCardState extends State<EntityCard> {
 
   Future<void> _send(String service, Json data, {bool confirm = false}) async {
     if (runner.client.refreshing || runner.client.registryPending) return;
+    if (runner.feedback.blocked(card.id, service, data)) return;
     if (confirm && !await _confirm('${pretty(service)} ${card.id}?')) return;
     if (!mounted) return;
     try {
+      if (DashboardTiming.enabled) {
+        final watch = Stopwatch()..start();
+        DashboardTiming.mark('actionStart');
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) DashboardTiming.mark('actionFrame', watch);
+        });
+      }
       await runner.run(
         card,
         MediaQuery.sizeOf(context).width,
@@ -160,6 +170,10 @@ class _EntityCardState extends State<EntityCard> {
   }
 
   Future<void> _dispatch(Json action) async {
+    if (action['action'] == 'toggle' &&
+        runner.feedback.blocked(card.id, 'toggle')) {
+      return;
+    }
     final confirmation = action['confirmation'];
     final url = action['action'] == 'url';
     final confirm = url || confirmation == true || confirmation is Json;
@@ -248,6 +262,29 @@ class _EntityCardState extends State<EntityCard> {
 
   @override
   Widget build(BuildContext context) {
+    final child = _content(context);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        if (runner.active && runner.feedback.visible(card.feedbackId))
+          Positioned(
+            top: 2,
+            right: 3,
+            child: IgnorePointer(
+              child: Icon(
+                Icons.hourglass_top,
+                size: 14,
+                color: Theme.of(context).colorScheme.primary,
+                semanticLabel: 'Waiting for Home Assistant',
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _content(BuildContext context) {
     final client = runner.client;
     final width = MediaQuery.sizeOf(context).width;
     final entity = client.store[card.id];
@@ -265,7 +302,12 @@ class _EntityCardState extends State<EntityCard> {
     }
     final p = entity == null
         ? null
-        : EntityPresenter(card.id, entity, client.registry, options: opts);
+        : EntityPresenter(
+            card.id,
+            runner.feedback.display(card.id, entity),
+            client.registry,
+            options: opts,
+          );
     final showControls = client.refreshing || client.registryPending
         ? client.supportsControls && !runner.readOnly && !card.readOnly
         : runner.canAct(card, width);

@@ -72,6 +72,8 @@ adb -s SERIAL logcat -v time -s flutter:I | grep DashboardTiming
 
 `durationUs` gives individual command or decoding times in microseconds. Requests overlap and Home Assistant can batch replies, so don't add their durations. Timing logs omit paths, values and credentials and are disabled by default.
 
+For a single switch tap on a writable test dashboard, compare `actionStart` with `actionFrame` (first Flutter frame after dispatch), `actionState` (matching entity update) and `call_service` (command reply). The update and reply can arrive in either order. The frame timing excludes gesture recognition and physical display latency.
+
 On 12 December 2026, a Poco F1 running ARM64 release builds against the same live server gave these medians. The baseline was `df44b27` with the same timing instrumentation. Each of five cold starts per build opened the saved Lovelace dashboard, switched to Home and back twice, then refreshed Lovelace.
 
 | Time to Flutter frame | Baseline | Optimized |
