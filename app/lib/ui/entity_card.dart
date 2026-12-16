@@ -19,6 +19,25 @@ import 'tile_features.dart';
 import 'more_info.dart';
 import 'weather_card.dart';
 
+// Clip both the highlight and the ripple to the visible disc while keeping
+// the larger rectangular touch target, including its corners.
+class _IconInkBorder extends CircleBorder {
+  const _IconInkBorder(this.radius);
+
+  final double radius;
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addOval(Rect.fromCircle(center: rect.center, radius: radius));
+
+  @override
+  bool operator ==(Object other) =>
+      other is _IconInkBorder && other.radius == radius;
+
+  @override
+  int get hashCode => radius.hashCode;
+}
+
 class EntityCard extends StatefulWidget {
   const EntityCard({
     super.key,
@@ -209,7 +228,13 @@ class _EntityCardState extends State<EntityCard> {
     }
   }
 
-  Widget _target(Widget child, {bool icon = false, BorderRadius? radius}) {
+  BorderRadius get _cardRadius => switch (card.options['type']) {
+    'entities' => const BorderRadius.all(Radius.circular(10)),
+    'badge' => const BorderRadius.all(Radius.circular(32)),
+    _ => const BorderRadius.all(Radius.circular(13)),
+  };
+
+  Widget _target(Widget child, {bool icon = false, ShapeBorder? shape}) {
     final client = runner.client;
     VoidCallback? gesture(String field) {
       final key = icon ? 'icon_$field' : field;
@@ -233,7 +258,8 @@ class _EntityCardState extends State<EntityCard> {
     }
 
     return InkWell(
-      borderRadius: radius,
+      borderRadius: shape == null ? _cardRadius : null,
+      customBorder: shape,
       onTap: gesture('tap_action'),
       onDoubleTap: gesture('double_tap_action'),
       onLongPress: gesture('hold_action'),
@@ -371,9 +397,10 @@ class _EntityCardState extends State<EntityCard> {
     late final plainIcon = needsBacking
         ? DecoratedBox(decoration: backing, child: icon)
         : icon;
+    const symbolPadding = 6.0;
     late final symbol = DecoratedBox(
       decoration: backing,
-      child: Padding(padding: const EdgeInsets.all(6), child: icon),
+      child: Padding(padding: const EdgeInsets.all(symbolPadding), child: icon),
     );
     if (heading) {
       return _target(
@@ -426,13 +453,6 @@ class _EntityCardState extends State<EntityCard> {
         !iconToggles &&
         p?.domain != 'cover' &&
         opts['vertical'] != true;
-    final radius = BorderRadius.circular(
-      row
-          ? 10
-          : badge
-          ? 32
-          : 13,
-    );
     Widget content;
     if (type == 'weather-forecast' && p != null) {
       content = _target(WeatherCard(client: client, presenter: p));
@@ -550,7 +570,7 @@ class _EntityCardState extends State<EntityCard> {
             child: Center(child: symbol),
           ),
           icon: true,
-          radius: simple ? radius : null,
+          shape: _IconInkBorder(iconSize / 2 + symbolPadding),
         ),
       );
       final body = _target(
@@ -571,7 +591,6 @@ class _EntityCardState extends State<EntityCard> {
                 )
               : info,
         ),
-        radius: simple ? radius : null,
       );
       final features = [
         if (p != null)
@@ -656,7 +675,7 @@ class _EntityCardState extends State<EntityCard> {
     return Material(
       color: compact ? colors.surfaceContainerLow : colors.surfaceContainer,
       clipBehavior: simple ? Clip.none : Clip.antiAlias,
-      borderRadius: radius,
+      borderRadius: _cardRadius,
       child: content,
     );
   }

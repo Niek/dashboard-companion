@@ -157,6 +157,30 @@ void main() {
     }
   }
 
+  for (final size in [const Size(360, 800), const Size(480, 960)]) {
+    testWidgets(
+      'icon feedback fits the disc but taps reach the corners at $size',
+      (t) async {
+        await mount(t, panel(), fixture(), size: size);
+        final icon = find.byTooltip('Toggle Reading lamp');
+        final ink = t.widget<InkWell>(
+          find.descendant(of: icon, matching: find.byType(InkWell)),
+        );
+        final disc = find.descendant(
+          of: icon,
+          matching: find.byType(DecoratedBox),
+        );
+        final path = ink.customBorder!.getOuterPath(t.getRect(icon));
+        expect(path.getBounds(), t.getRect(disc));
+        expect(path.contains(t.getTopLeft(disc) + const Offset(2, 2)), isFalse);
+
+        await t.tapAt(t.getTopLeft(icon) + const Offset(4, 4));
+        await t.pumpAndSettle();
+        expect(find.text('Change the lamp?'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets(
     'separate gestures, confirmations, subview back and cross-dashboard navigation',
     (t) async {
