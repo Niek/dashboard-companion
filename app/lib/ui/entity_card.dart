@@ -175,12 +175,12 @@ class _EntityCardState extends State<EntityCard> {
   Future<void> _dispatch(Json action) async {
     if (runner.blocked(card, action)) return;
     final confirmation = action['confirmation'];
-    final url = action['action'] == 'url';
-    final confirm = url || confirmation == true || confirmation is Json;
+    final confirm = confirmation == true || confirmation is Json;
     if (confirm) {
       final prompt = confirmation is Json
           ? label(confirmation['text'], 'Run this action?')
           : 'Run this action?';
+      final url = action['action'] == 'url';
       if (!await _confirm(url ? '$prompt\n${action['url_path']}' : prompt)) {
         return;
       }

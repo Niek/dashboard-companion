@@ -1,9 +1,23 @@
 import 'package:dashboard_companion/lovelace/card_normalizer.dart';
 import 'package:dashboard_companion/ui/markdown_card.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'home_test.dart' show TestClient;
+
+List<String> recordLinkLaunches(WidgetTester t) {
+  const channel = MethodChannel('plugins.flutter.io/url_launcher');
+  final messenger = t.binding.defaultBinaryMessenger;
+  final opened = <String>[];
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method != 'launch') return false;
+    opened.add(call.arguments['url'] as String);
+    return true;
+  });
+  return opened;
+}
 
 class TemplateClient extends TestClient {
   final watched = <String>[];
@@ -36,45 +50,41 @@ void main() {
   );
   Finder text(String value) => find.text(value, findRichText: true);
 
-  testWidgets(
-    'parcel anchors and formatted Markdown links confirm their own URLs',
-    (t) async {
-      await t.pumpWidget(card('{{ parcels }}'));
-      client.emit!('''- **Post** · <a href="https://example.org/a)?q=1&amp;b=2" target="_blank" rel="noopener"><span>volgen</span></a>
+  testWidgets('parcel anchors and formatted Markdown links open directly', (
+    t,
+  ) async {
+    final opened = recordLinkLaunches(t);
+    await t.pumpWidget(card('{{ parcels }}'));
+    client.emit!('''- **Post** · <a href="https://example.org/a)?q=1&amp;b=2" target="_blank" rel="noopener"><span>volgen</span></a>
 - **Parcel** · [**Track** now](https://example.org/p?q=a%2Fb#status)''');
-      await t.pump();
-      expect(text('• Post · volgen'), findsOneWidget);
-      await t.tapOnText(find.textRange.ofSubstring('Post'));
-      await t.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
-      await t.tapOnText(find.textRange.ofSubstring('volgen'));
-      await t.pumpAndSettle();
-      expect(
-        text('Open link?\nhttps://example.org/a)?q=1&b=2'),
-        findsOneWidget,
-      );
-      await t.tap(find.text('Cancel'));
-      await t.pumpAndSettle();
-      await t.tapOnText(find.textRange.ofSubstring('Track'));
-      await t.pumpAndSettle();
-      expect(
-        text('Open link?\nhttps://example.org/p?q=a%2Fb#status'),
-        findsOneWidget,
-      );
+    await t.pump();
+    expect(text('• Post · volgen'), findsOneWidget);
+    await t.tapOnText(find.textRange.ofSubstring('Post'));
+    await t.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.tapOnText(find.textRange.ofSubstring('volgen'));
+    await t.pumpAndSettle();
+    expect(opened, ['https://example.org/a)?q=1&b=2']);
+    expect(find.byType(AlertDialog), findsNothing);
+    await t.tapOnText(find.textRange.ofSubstring('Track'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
 
-      // A template update invalidates an outstanding confirmation.
-      client.emit!('[Track](https://example.org/new)');
-      await t.pump();
-      await t.tap(find.text('Confirm'));
-      await t.pumpAndSettle();
-      expect(find.byType(SnackBar), findsNothing);
-      await t.tapOnText(find.textRange.ofSubstring('Track'));
-      await t.pumpAndSettle();
-      expect(text('Open link?\nhttps://example.org/new'), findsOneWidget);
-    },
-  );
+    client.emit!('[Track](https://example.org/new)');
+    await t.pump();
+    await t.tapOnText(find.textRange.ofSubstring('Track'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(opened, [
+      'https://example.org/a)?q=1&b=2',
+      'https://example.org/p?q=a%2Fb#status',
+      'https://example.org/new',
+    ]);
+  });
 
   testWidgets('unsafe and read-only links remain plain labels', (t) async {
+    final opened = recordLinkLaunches(t);
     await t.pumpWidget(
       card(
         '''<a href="javascript:alert(1)">Script</a> [Plain](http://example.org)
@@ -90,6 +100,7 @@ void main() {
     await t.tapOnText(find.textRange.ofSubstring('Safe'));
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
+    expect(opened, isEmpty);
   });
 
   testWidgets(

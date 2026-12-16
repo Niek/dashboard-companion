@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/client/ha_client.dart';
 import '../lovelace/action_runner.dart';
-import 'confirm_action.dart';
 import 'dashboard_density.dart';
 
 /// Extract visible text first, so Markdown headings also work inside HTML
@@ -158,16 +157,10 @@ class _MarkdownCardState extends State<MarkdownCard> {
   }
 
   Future<void> _open(Uri url) async {
-    final client = widget.client;
-    final selection = client.selection;
-    final original = blocks;
-    if (await confirmAction(context, 'Open link?\n$url') != true ||
-        !mounted ||
+    if (!mounted ||
         widget.readOnly ||
-        original != blocks ||
-        client.closed ||
-        client.refreshing ||
-        client.selection != selection) {
+        widget.client.closed ||
+        widget.client.refreshing) {
       return;
     }
     try {

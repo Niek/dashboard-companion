@@ -6,7 +6,7 @@ import 'package:dashboard_companion/ui/markdown_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'markdown_test.dart' show TemplateClient;
+import 'markdown_test.dart' show TemplateClient, recordLinkLaunches;
 
 void main() {
   late TemplateClient client;
@@ -66,18 +66,46 @@ void main() {
     (w) => w is RichText && w.text.toPlainText() == text,
   );
 
-  testWidgets('read-only mode allows confirmed links without enabling writes', (
+  testWidgets('read-only mode opens header links without enabling writes', (
     t,
   ) async {
+    final opened = recordLinkLaunches(t);
     await showView(t, content: '{{ parcels }}');
     client.emit!('<a href="https://example.org/parcel">volgen</a>');
     await t.pumpAndSettle();
     await t.tapOnText(find.textRange.ofSubstring('volgen'));
     await t.pumpAndSettle();
-    expect(find.text('Open link?\nhttps://example.org/parcel'), findsOneWidget);
-    await t.tap(find.text('Cancel'));
-    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(opened, ['https://example.org/parcel']);
     expect(client.calls, 0);
+  });
+
+  testWidgets('URL actions only prompt when explicitly configured', (t) async {
+    final opened = recordLinkLaunches(t);
+    const link = {'action': 'url', 'url_path': 'https://example.org/status'};
+    await showView(
+      t,
+      badges: [
+        {
+          'type': 'entity',
+          'entity': 'light.desk',
+          'tap_action': link,
+          'hold_action': {...link, 'confirmation': true},
+        },
+      ],
+    );
+    await t.tap(badge);
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(opened, [link['url_path']]);
+
+    await t.longPress(badge);
+    await t.pumpAndSettle();
+    expect(find.text('Confirm action'), findsOneWidget);
+    expect(opened, hasLength(1));
+    await t.tap(find.text('Confirm'));
+    await t.pumpAndSettle();
+    expect(opened, [link['url_path'], link['url_path']]);
   });
 
   testWidgets('centered header keeps live Markdown aligned across updates', (
