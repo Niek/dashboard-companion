@@ -92,7 +92,9 @@ class _CoverTileState extends State<CoverTile> {
         Expanded(
           child: IconButton(
             tooltip: pretty(service),
-            onPressed: disabled ? null : () => widget.send!(service, {}),
+            onPressed: disabled || p.blocked(service)
+                ? null
+                : () => widget.send!(service, {}),
             style: IconButton.styleFrom(
               minimumSize: const Size(36, 36),
               padding: EdgeInsets.zero,
@@ -167,7 +169,9 @@ class _CoverTileState extends State<CoverTile> {
           Widget blind = value == null
               ? Center(child: Icon(p.icon, color: accent ?? p.color(c)))
               : _Blind(open: value, accent: accent);
-          if (value != null && allows('set_cover_position')) {
+          if (value != null &&
+              allows('set_cover_position') &&
+              !p.blocked('set_cover_position')) {
             void change(DragUpdateDetails details) {
               final target =
                   (100 * (1 - (details.localPosition.dy - _rail / 2) / _travel))

@@ -456,6 +456,42 @@ class HaClient {
     };
   }
 
+  /// Read one fresh state when a service reply beats the normal feed.
+  /// Never replace the full subscription or overwrite a newer live delta.
+  Future<void> refreshEntity(String id) async {
+    if (closed || store[id] == null) return;
+    final generation = selection;
+    final first = Completer<Json?>();
+    final stop = _watchStream(
+      'subscribe_entities',
+      {
+        'entity_ids': [id],
+      },
+      (event) {
+        if (!first.isCompleted) first.complete(event);
+      },
+    );
+    try {
+      final snapshot = await first.future.timeout(_timeout);
+      final current = store[id];
+      if (closed || selection != generation || current == null) return;
+      final additions = snapshot?['a'];
+      if (additions is! Json) return;
+      final data = additions[id];
+      if (data is Json && Entity.decode(data).updated > current.updated) {
+        store.apply({
+          'a': {id: data},
+        });
+      }
+    } on TimeoutException {
+      // The main subscription still owns the last confirmed state.
+    } on TypeError {
+      // Ignore a malformed snapshot without breaking the live subscription.
+    } finally {
+      stop();
+    }
+  }
+
   Future<void> _subscribe() async {
     await _send(
       'subscribe_entities',

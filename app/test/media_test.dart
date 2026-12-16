@@ -152,6 +152,16 @@ void main() {
         await t.pumpAndSettle();
         expect(client.sent.last.$2, 'volume_set');
         expect(client.sent.last.$3, {'volume_level': level});
+        client.store.apply({
+          'c': {
+            player: {
+              '+': {
+                'a': {'volume_level': level},
+              },
+            },
+          },
+        });
+        await t.pump();
       }
       client.store.apply({
         'c': {

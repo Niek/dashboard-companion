@@ -95,7 +95,7 @@ class TileFeature extends StatelessWidget {
                 ),
               ),
           ],
-          onChanged: select,
+          onChanged: p.blocked('set_hvac_mode') ? null : select,
         ),
       );
     }
@@ -106,7 +106,7 @@ class TileFeature extends StatelessWidget {
           IconButton.filledTonal(
             isSelected: mode == p.state,
             tooltip: pretty(mode),
-            onPressed: () => select(mode),
+            onPressed: p.blocked('set_hvac_mode') ? null : () => select(mode),
             icon: Icon(_modeIcon(mode)),
           ),
       ],
@@ -207,7 +207,9 @@ class TileFeature extends StatelessWidget {
           muted is bool && allows('volume_mute', {'is_volume_muted': !muted})
           ? IconButton(
               tooltip: muted ? 'Unmute' : 'Mute',
-              onPressed: () => send('volume_mute', {'is_volume_muted': !muted}),
+              onPressed: p.blocked('volume_mute')
+                  ? null
+                  : () => send('volume_mute', {'is_volume_muted': !muted}),
               icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
             )
           : null;
@@ -217,7 +219,9 @@ class TileFeature extends StatelessWidget {
         IconData icon, {
         bool main = false,
       }) {
-        void press() => send(service, {});
+        final VoidCallback? press = p.blocked(service)
+            ? null
+            : () => send(service, {});
         return main
             ? IconButton.filled(
                 tooltip: tooltip,
@@ -327,7 +331,7 @@ class TileFeature extends StatelessWidget {
         value: p.active,
         activeTrackColor: accent,
         activeThumbColor: accent?.contrastingInk,
-        onChanged: (_) => send('toggle', {}),
+        onChanged: p.blocked('toggle') ? null : (_) => send('toggle', {}),
       );
     }
     if (type == 'cover-open-close' && p.domain == 'cover') {
@@ -337,7 +341,7 @@ class TileFeature extends StatelessWidget {
             if (allows(name))
               IconButton(
                 tooltip: pretty(name),
-                onPressed: () => send(name, {}),
+                onPressed: p.blocked(name) ? null : () => send(name, {}),
                 icon: Icon(switch (name) {
                   'open_cover' => Icons.keyboard_arrow_up,
                   'close_cover' => Icons.keyboard_arrow_down,
@@ -355,6 +359,7 @@ class TileFeature extends StatelessWidget {
         return Semantics(
           label: 'Brightness',
           child: LiveSlider(
+            enabled: !p.blocked('turn_on', {'brightness': current}),
             activeColor: accent,
             min: 1,
             max: 255,
@@ -379,8 +384,10 @@ class LiveSlider extends StatefulWidget {
     required this.submit,
     this.activeColor,
     this.step = 1,
+    this.enabled = true,
   });
   final double min, max, current, step;
+  final bool enabled;
   final Color? activeColor;
   final Future<void> Function(double) submit;
   @override
@@ -439,7 +446,7 @@ class _LiveSliderState extends State<LiveSlider> {
     max: widget.max,
     value: (drag ?? widget.current).clamp(widget.min, widget.max),
     label: (drag ?? widget.current).toStringAsFixed(1),
-    onChanged: change,
-    onChangeEnd: (v) => change(v, end: true),
+    onChanged: widget.enabled ? change : null,
+    onChangeEnd: widget.enabled ? (v) => change(v, end: true) : null,
   );
 }

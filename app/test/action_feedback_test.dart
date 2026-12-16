@@ -23,7 +23,15 @@ const tile = {
 
 class _Client extends TestClient {
   final sent = <(String, Json)>[];
-  late final reply = Completer<void>();
+  late Completer<void> reply = Completer<void>();
+  late final snapshot = Completer<void>();
+  final reads = <String>[];
+
+  @override
+  Future<void> refreshEntity(String id) {
+    reads.add(id);
+    return snapshot.future;
+  }
 
   @override
   Future<void> call(String id, String service, Json data) {
@@ -83,10 +91,15 @@ void main() {
       client.reply.complete();
       await t.pump();
       client.update(lamp, 'off', {'unrelated': 1});
-      await t.pump(const Duration(milliseconds: 299));
+      await t.pump(const Duration(seconds: 5));
+      expect(client.reads, [lamp]);
       expect(find.byIcon(Icons.hourglass_top), findsNothing);
-      await t.pump(const Duration(milliseconds: 1));
-      expect(find.byIcon(Icons.hourglass_top), findsNWidgets(2));
+      expect(
+        t
+            .widgetList<Switch>(switches)
+            .every((s) => s.value && s.onChanged == null),
+        isTrue,
+      );
       await t.tap(find.byTooltip('Toggle Reading lamp').first);
       expect(client.sent, hasLength(1));
       expect(find.byType(SnackBar), findsNothing);
@@ -94,6 +107,10 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Conditional'), findsOneWidget);
       expect(find.byIcon(Icons.hourglass_top), findsNothing);
+      expect(
+        t.widgetList<Switch>(switches).every((s) => s.onChanged != null),
+        isTrue,
+      );
       await t.tap(switches.first);
       await t.pump();
       expect(client.sent, hasLength(2));
@@ -115,6 +132,10 @@ void main() {
       }
       await t.pump();
       if (failure == 'disconnect') client.close();
+      if (failure == 'unconfirmed') {
+        expect(client.reads, [lamp]);
+        client.snapshot.complete();
+      }
       await t.pump(const Duration(seconds: 3));
       await t.pump();
       expect(find.byIcon(Icons.hourglass_top), findsNothing);
@@ -123,7 +144,11 @@ void main() {
         expect(find.byType(SnackBar), findsNothing);
       } else {
         expect(t.widget<Switch>(toggle).value, isFalse);
-        expect(find.byType(SnackBar), findsOneWidget);
+        expect(t.widget<Switch>(toggle).onChanged, isNotNull);
+        expect(
+          find.byType(SnackBar),
+          failure == 'rejected' ? findsOneWidget : findsNothing,
+        );
       }
       expect(client.sent, hasLength(1));
     });
@@ -146,6 +171,11 @@ void main() {
       await t.tap(find.byTooltip('Pause'));
       await t.pump();
       expect(t.getRect(find.byTooltip('Play')), location);
+      IconButton button(String tooltip) => t.widget<IconButton>(
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tooltip),
+      );
+      expect(button('Play').onPressed, isNull);
+      expect(button('Volume up').onPressed, isNotNull);
       await t.tap(find.byTooltip('Play'));
       await t.tap(find.byTooltip('Mute'));
       await t.pump();
@@ -216,7 +246,7 @@ void main() {
       );
       await t.tap(find.text('Run'));
       await t.pump();
-      expect(find.byIcon(Icons.hourglass_top), findsOneWidget);
+      expect(find.byIcon(Icons.hourglass_top), findsNothing);
       await t.tap(find.text('Run'));
       expect(client.sent, hasLength(1));
       client.reply.complete();
@@ -225,22 +255,56 @@ void main() {
     },
   );
 
-  testWidgets('timeout drops the preview but protects an outstanding write', (
-    t,
-  ) async {
+  testWidgets(
+    'slow service stays quiet until the state arrives, even in details',
+    (t) async {
+      await mount(t, client, dashboard(tile));
+      final toggle = find.byType(Switch);
+      await t.tap(toggle);
+      await t.pump();
+      await t.pump(const Duration(seconds: 8));
+      expect(t.widget<Switch>(toggle).value, isTrue);
+      expect(t.widget<Switch>(toggle).onChanged, isNull);
+      expect(find.byIcon(Icons.hourglass_top), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      await t.tap(find.text('Reading lamp'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
+        isNull,
+      );
+      expect(client.sent, hasLength(1));
+      client.update(lamp, 'on');
+      await t.pump();
+      expect(
+        t.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
+        isNotNull,
+      );
+      client.reply.complete();
+      await t.pump();
+      expect(client.reads, isEmpty);
+    },
+  );
+
+  testWidgets('an older snapshot cannot unlock a later toggle', (t) async {
     await mount(t, client, dashboard(tile));
     final toggle = find.byType(Switch);
     await t.tap(toggle);
-    await t.pump(const Duration(seconds: 3));
-    expect(t.widget<Switch>(toggle).value, isFalse);
-    await t.tap(toggle);
-    expect(client.sent, hasLength(1));
     client.reply.complete();
     await t.pump();
-    expect(find.byIcon(Icons.hourglass_top), findsNothing);
+    expect(client.reads, [lamp]);
     client.update(lamp, 'on');
     await t.pump();
-    expect(t.widget<Switch>(toggle).value, isTrue);
+    client.reply = Completer<void>();
+    await t.tap(toggle);
+    client.snapshot.complete();
+    await t.pump();
+    expect(t.widget<Switch>(toggle).value, isFalse);
+    expect(t.widget<Switch>(toggle).onChanged, isNull);
+    client.update(lamp, 'off');
+    client.reply.complete();
+    await t.pump();
+    expect(t.widget<Switch>(toggle).onChanged, isNotNull);
   });
 
   testWidgets(
@@ -337,7 +401,7 @@ void main() {
     Entity shown(String id) => runner.feedback.display(id, client.store[id]!);
     final lock = runner.run(CardSpec(door), 480, 'lock', confirmed: true);
     expect(shown(door).state, 'unlocked');
-    expect(runner.feedback.visible(door), isTrue);
+    expect(runner.feedback.blocked(door, 'lock'), isTrue);
     final open = runner.run(CardSpec(blind), 480, 'open_cover');
     expect(shown(blind).state, 'opening');
     final stop = runner.run(CardSpec(blind), 480, 'stop_cover');
@@ -345,7 +409,7 @@ void main() {
     client.reply.complete();
     await Future.wait([lock, open, stop]);
     client.update(door, 'locked');
-    expect(runner.feedback.visible(door), isFalse);
+    expect(runner.feedback.blocked(door, 'lock'), isFalse);
     expect(shown(blind).state, 'closed');
   });
 }

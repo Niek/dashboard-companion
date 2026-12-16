@@ -58,6 +58,7 @@ void main() {
     adminOnly = false;
     deniedEvent = null;
     delayed = null;
+    unsubscribed = null;
     areaRequest = areaResponse = null;
     bothAuthenticating = null;
     primaryClosed = null;
@@ -130,7 +131,7 @@ void main() {
             templateStarted!.complete(id);
             continue;
           case 'unsubscribe_events':
-            unsubscribed!.complete(c['subscription']);
+            unsubscribed?.complete(c['subscription']);
           case 'call_service':
             if (dropCall) {
               await ws.close();
@@ -367,6 +368,50 @@ void main() {
     await expectLater(session.connect(), throwsA(isA<LoginRejected>()));
     expect(attempts, 2);
   });
+
+  test('reply without a change reads only the target and releases the temporary subscription', () async {
+    await session.connect();
+    final client = session.client;
+    final runner = ActionRunner(client, readOnly: false);
+    addTearDown(runner.retire);
+    unsubscribed = Completer<int>();
+    await runner.run(CardSpec('light.desk'), 480, 'toggle');
+    final cancelled = await unsubscribed!.future.timeout(
+      const Duration(seconds: 2),
+    );
+    final reads = requests
+        .where((r) => r['type'] == 'subscribe_entities')
+        .toList();
+    expect(reads, hasLength(2));
+    expect(reads.last['entity_ids'], ['light.desk']);
+    expect(cancelled, reads.last['id']);
+    expect(runner.feedback.blocked('light.desk', 'toggle'), isFalse);
+    expect(client.store['light.desk']!.state, 'on');
+    expect(requests.where((r) => r['type'] == 'call_service'), hasLength(1));
+  });
+
+  test(
+    'a targeted snapshot updates only older data and preserves other entities',
+    () async {
+      await session.connect();
+      final client = session.client;
+      // The test server always sends light.desk=on at timestamp 1.
+      for (final timestamp in [0, 2]) {
+        client.store.apply({
+          'a': {
+            'light.desk': {'s': 'off', 'lc': timestamp, 'c': 'x'},
+            'light.other': {'s': 'off', 'lc': 2, 'c': 'x'},
+          },
+        });
+        await client.refreshEntity('light.desk');
+        expect(
+          client.store['light.desk']!.state,
+          timestamp == 0 ? 'on' : 'off',
+        );
+        expect(client.store['light.other']!.state, 'off');
+      }
+    },
+  );
 
   test('non-admin guarded service targets, scoped invalidation and no stale writes', () async {
     await session.connect();

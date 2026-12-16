@@ -40,7 +40,7 @@ class MoreInfo extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       title: Text(p.domain == 'automation' ? 'Enabled' : 'Power'),
       value: p.active,
-      onChanged: (_) => send('toggle', {}),
+      onChanged: p.blocked('toggle') ? null : (_) => send('toggle', {}),
     );
     if (p.domain == 'climate' || p.domain == 'humidifier') {
       return Column(
@@ -81,7 +81,7 @@ class MoreInfo extends StatelessWidget {
           for (final service in ['open_cover', 'stop_cover', 'close_cover'])
             if (allows(service))
               FilledButton.tonal(
-                onPressed: () => send(service, {}),
+                onPressed: p.blocked(service) ? null : () => send(service, {}),
                 child: Text(pretty(service.split('_').first)),
               ),
         ],
@@ -90,7 +90,9 @@ class MoreInfo extends StatelessWidget {
     for (final service in ['press', 'turn_on', 'lock', 'unlock']) {
       if (allows(service)) {
         return FilledButton(
-          onPressed: () => send(service, {}, confirm: true),
+          onPressed: p.blocked(service)
+              ? null
+              : () => send(service, {}, confirm: true),
           child: Text(service == 'turn_on' ? 'Run' : pretty(service)),
         );
       }
@@ -108,9 +110,11 @@ class MoreInfo extends StatelessWidget {
               child: Text(option, overflow: TextOverflow.ellipsis),
             ),
         ],
-        onChanged: (v) {
-          if (v != null) send('select_option', {'option': v});
-        },
+        onChanged: p.blocked('select_option')
+            ? null
+            : (v) {
+                if (v != null) send('select_option', {'option': v});
+              },
       );
     }
     if (['number', 'input_number'].contains(p.domain)) {

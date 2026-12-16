@@ -106,12 +106,8 @@ class _Pending {
   final _Prediction? prediction;
   final earlier = <Object>{};
   Future<void>? sending;
-  Timer? delay, deadline;
   void Function()? unwatch;
-  bool visible = false, expired = false;
   void dispose() {
-    delay?.cancel();
-    deadline?.cancel();
     unwatch?.call();
   }
 }
@@ -119,9 +115,9 @@ class _Pending {
 /// Presentation only. Permission checks, visibility and incoming deltas must
 /// always use the authenticated store, never a speculative copy.
 class ActionFeedback {
-  ActionFeedback(this.store, this.onUnconfirmed);
+  ActionFeedback(this.store, this.refreshEntity);
   final EntityStore store;
-  final void Function()? onUnconfirmed;
+  final Future<void> Function(String) refreshEntity;
   final _entries = <String, Map<String, _Pending>>{};
   final _listeners = <String, Set<void Function()>>{};
 
@@ -140,13 +136,11 @@ class ActionFeedback {
     }
   }
 
-  bool visible(String id) => _entries[id]?.values.any((p) => p.visible) == true;
-
   Entity display(String id, Entity live) {
     final entries = _entries[id];
     if (entries == null) return live;
     for (final pending in entries.values) {
-      if (!pending.expired) live = pending.prediction?.display(live) ?? live;
+      live = pending.prediction?.display(live) ?? live;
     }
     return live;
   }
@@ -202,14 +196,6 @@ class ActionFeedback {
       _notify(id);
     }
 
-    if (prediction?.preview != true) {
-      pending.visible = true;
-    } else {
-      pending.delay = Timer(const Duration(milliseconds: 300), () {
-        pending.visible = true;
-        _notify(id);
-      });
-    }
     _notify(id);
 
     // Keep at most one absolute write in flight and send only the most recent
@@ -250,34 +236,29 @@ class ActionFeedback {
           }
         }
       });
-      pending.deadline = Timer(const Duration(seconds: 3), () {
-        pending.expired = true;
-        // A slow call may still execute. Roll back the preview but keep the
-        // duplicate guard until the command settles or the connection closes.
-        if (pending.sending == null) {
-          finish();
-        } else {
-          _notify(id);
-        }
-        onUnconfirmed?.call();
-      });
     }
     try {
       pending.sending = write();
       await pending.sending;
       pending.sending = null;
-      if (pending.expired ||
-          prediction == null ||
-          prediction.matches(live!) &&
-              control != 'movement' &&
-              (previous == null ||
-                  previous.prediction?.value == prediction.value)) {
-        finish();
-      }
     } catch (_) {
       finish();
-      if (!pending.expired) rethrow;
+      rethrow;
     }
+    // The subscribed state can confirm an action before its service reply.
+    // Never let an old reply release a newer action on the same control.
+    if (!current()) return;
+    if (prediction == null ||
+        prediction.matches(live!) &&
+            control != 'movement' &&
+            (previous == null ||
+                previous.prediction?.value == prediction.value)) {
+      finish();
+      return;
+    }
+    // A successful service call need not produce a state change. Reconcile
+    // once, without delaying slider writes or retrying the command.
+    unawaited(refreshEntity(id).whenComplete(finish));
   }
 
   void clear() {

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/models/entity.dart';
 import '../state/registry_store.dart';
 import '../ui/icons/mdi.dart';
+import 'action_feedback.dart';
 import 'auto_dashboard.dart';
 import 'climate.dart';
 
@@ -16,11 +17,15 @@ class EntityPresenter {
     this.entity,
     this.registry, {
     this.options = const {},
+    this.feedback,
   });
   final String id;
   final Entity entity;
   final RegistryStore registry;
   final Json options;
+  final ActionFeedback? feedback;
+  bool blocked(String service, [Json data = const {}]) =>
+      feedback?.blocked(id, service, data) ?? false;
   Json get attrs => entity.attributes;
   String get state => entity.state;
   String get domain => domainOf(id);

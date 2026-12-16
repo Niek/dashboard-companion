@@ -154,10 +154,7 @@ class _EntityCardState extends State<EntityCard> {
   }
 
   Future<void> _dispatch(Json action) async {
-    if (action['action'] == 'toggle' &&
-        runner.feedback.blocked(card.id, 'toggle')) {
-      return;
-    }
+    if (runner.blocked(card, action)) return;
     final confirmation = action['confirmation'];
     final url = action['action'] == 'url';
     final confirm = url || confirmation == true || confirmation is Json;
@@ -217,7 +214,7 @@ class _EntityCardState extends State<EntityCard> {
     VoidCallback? gesture(String field) {
       final key = icon ? 'icon_$field' : field;
       final action = card.action(key);
-      if (action == null) return null;
+      if (action == null || runner.blocked(card, action)) return null;
       final kind = action['action'];
       if (kind == 'toggle' &&
           (!runner.canAct(card, MediaQuery.sizeOf(context).width) ||
@@ -246,29 +243,6 @@ class _EntityCardState extends State<EntityCard> {
 
   @override
   Widget build(BuildContext context) {
-    final child = _content(context);
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        child,
-        if (runner.active && runner.feedback.visible(card.feedbackId))
-          Positioned(
-            top: 2,
-            right: 3,
-            child: IgnorePointer(
-              child: Icon(
-                Icons.hourglass_top,
-                size: 14,
-                color: Theme.of(context).colorScheme.primary,
-                semanticLabel: 'Waiting for Home Assistant',
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _content(BuildContext context) {
     final client = runner.client;
     final width = MediaQuery.sizeOf(context).width;
     final entity = client.store[card.id];
@@ -290,6 +264,7 @@ class _EntityCardState extends State<EntityCard> {
             card.id,
             runner.feedback.display(card.id, entity),
             client.registry,
+            feedback: runner.feedback,
             options: opts,
           );
     final showControls = client.refreshing || client.registryPending
@@ -665,8 +640,9 @@ class _EntityCardState extends State<EntityCard> {
                     value: p!.active,
                     activeTrackColor: accent,
                     activeThumbColor: accent?.contrastingInk,
-                    onChanged: (_) =>
-                        _dispatch(card.action('icon_tap_action')!),
+                    onChanged: p.blocked('toggle')
+                        ? null
+                        : (_) => _dispatch(card.action('icon_tap_action')!),
                   ),
               ],
             );

@@ -33,6 +33,9 @@ class TestClient extends HaClient {
   }
   int calls = 0;
   @override
+  Future<void> refreshEntity(String id) async {}
+
+  @override
   bool get supportsControls => !closed;
   @override
   Future<void> call(String id, String service, Json data) async {

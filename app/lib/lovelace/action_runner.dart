@@ -302,13 +302,9 @@ bool allowedService(String id, Entity entity, String service, Json data) {
 }
 
 class ActionRunner {
-  ActionRunner(
-    this.client, {
-    required this.readOnly,
-    this.navigate,
-    void Function()? onUnconfirmed,
-  }) : _selection = client.selection,
-       feedback = ActionFeedback(client.store, onUnconfirmed);
+  ActionRunner(this.client, {required this.readOnly, this.navigate})
+    : _selection = client.selection,
+      feedback = ActionFeedback(client.store, client.refreshEntity);
   final int _selection;
   bool _active = true;
   bool get active => _active && client.selection == _selection;
@@ -331,6 +327,46 @@ class ActionRunner {
       client.registry.visible(card.id) &&
       client.store[card.id] != null &&
       card.visible(VisibilityRules(client.store, client.userId, width));
+
+  (String, String, Json, bool) _configured(CardSpec card, Json action) {
+    final target = action['target'] as Json?;
+    final data = (action['data'] ?? action['service_data']) as Json?;
+    final String name = action['perform_action'] ?? action['service'];
+    final service = name.split('.').last;
+    final targetIds = target?['entity_id'];
+    final targetId = targetIds is List && targetIds.length == 1
+        ? targetIds.single
+        : targetIds;
+    final direct =
+        targetId is String &&
+        target!.length == 1 &&
+        data?['entity_id'] == null &&
+        name.startsWith('${domainOf(targetId)}.');
+    final payload = data ?? const <String, dynamic>{};
+    final entity = client.store[card.id];
+    final predictable =
+        direct &&
+        targetId == card.id &&
+        entity != null &&
+        allowedService(card.id, entity, service, payload);
+    return (name, service, payload, predictable);
+  }
+
+  bool blocked(CardSpec card, Json action) {
+    switch (action['action']) {
+      case 'toggle':
+        return feedback.blocked(card.id, 'toggle');
+      case 'perform-action' || 'call-service':
+        final (name, service, payload, predictable) = _configured(card, action);
+        return feedback.blocked(
+          card.feedbackId,
+          predictable ? service : name,
+          payload,
+        );
+      default:
+        return false;
+    }
+  }
 
   Future<void> perform(
     CardSpec card,
@@ -363,22 +399,7 @@ class ActionRunner {
         }
       }
     }
-    final String name = action['perform_action'] ?? action['service'];
-    final service = name.split('.').last;
-    final targetIds = target?['entity_id'];
-    final targetId = targetIds is List && targetIds.length == 1
-        ? targetIds.single
-        : targetIds;
-    final direct =
-        targetId is String &&
-        target!.length == 1 &&
-        data?['entity_id'] == null &&
-        name.startsWith('${domainOf(targetId)}.');
-    final payload = data ?? const <String, dynamic>{};
-    final predictable =
-        direct &&
-        targetId == card.id &&
-        allowedService(targetId, client.store[targetId]!, service, payload);
+    final (name, service, payload, predictable) = _configured(card, action);
     await feedback.send(
       card.feedbackId,
       predictable ? service : name,
