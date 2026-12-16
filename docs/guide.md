@@ -34,6 +34,8 @@ Active tiles also colour their switches, sliders and blind controls. Inactive en
 
 ### Markdown headers and badges
 
+Markdown cards support HTTPS links in both Markdown (`[Track](https://example.org)`) and HTML (`<a href="https://example.org">Track</a>`). Tap an underlined link to check its destination, then confirm to open it in an external app. Links work in the app’s read-only mode. Cards marked `read_only` or inside a read-only parent display plain text.
+
 Set `header.layout` on the Lovelace view. The default is `center`. Use `start` for leading alignment or `responsive` to move badges beside the heading on screens at least 768 logical pixels wide. Markdown cards in the body keep their usual alignment.
 
 Badges wrap below the heading by default. Set `badges_position: top` or `badges_wrap: scroll` under `header` to put them above the heading or in a horizontal scrolling row. Badges alongside a responsive heading always wrap.

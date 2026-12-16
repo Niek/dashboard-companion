@@ -24,16 +24,73 @@ void main() {
   late TemplateClient client;
   setUp(() => client = TemplateClient());
   tearDown(() => client.close());
-  Widget card(String content) => MaterialApp(
+  Widget card(String content, {bool readOnly = false}) => MaterialApp(
     home: Scaffold(
       body: MarkdownCard(
         client: client,
+        readOnly: readOnly,
         content: content,
         title: '<i>Today</i>',
       ),
     ),
   );
   Finder text(String value) => find.text(value, findRichText: true);
+
+  testWidgets(
+    'parcel anchors and formatted Markdown links confirm their own URLs',
+    (t) async {
+      await t.pumpWidget(card('{{ parcels }}'));
+      client.emit!('''- **Post** · <a href="https://example.org/a)?q=1&amp;b=2" target="_blank" rel="noopener"><span>volgen</span></a>
+- **Parcel** · [**Track** now](https://example.org/p?q=a%2Fb#status)''');
+      await t.pump();
+      expect(text('• Post · volgen'), findsOneWidget);
+      await t.tapOnText(find.textRange.ofSubstring('Post'));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await t.tapOnText(find.textRange.ofSubstring('volgen'));
+      await t.pumpAndSettle();
+      expect(
+        text('Open link?\nhttps://example.org/a)?q=1&b=2'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await t.tapOnText(find.textRange.ofSubstring('Track'));
+      await t.pumpAndSettle();
+      expect(
+        text('Open link?\nhttps://example.org/p?q=a%2Fb#status'),
+        findsOneWidget,
+      );
+
+      // A template update invalidates an outstanding confirmation.
+      client.emit!('[Track](https://example.org/new)');
+      await t.pump();
+      await t.tap(find.text('Confirm'));
+      await t.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await t.tapOnText(find.textRange.ofSubstring('Track'));
+      await t.pumpAndSettle();
+      expect(text('Open link?\nhttps://example.org/new'), findsOneWidget);
+    },
+  );
+
+  testWidgets('unsafe and read-only links remain plain labels', (t) async {
+    await t.pumpWidget(
+      card(
+        '''<a href="javascript:alert(1)">Script</a> [Plain](http://example.org)
+[Credentials](https://user@example.org) <a href="/local">Local</a>''',
+      ),
+    );
+    for (final label in ['Script', 'Plain', 'Credentials', 'Local']) {
+      await t.tapOnText(find.textRange.ofSubstring(label));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    }
+    await t.pumpWidget(card('[Safe](https://example.org)', readOnly: true));
+    await t.tapOnText(find.textRange.ofSubstring('Safe'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 
   testWidgets(
     'headings, formatted text, line breaks and HTML entities render without markup',

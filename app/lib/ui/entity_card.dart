@@ -9,6 +9,7 @@ import '../lovelace/entity_presenter.dart';
 import '../lovelace/visibility.dart';
 
 import '../lovelace/card_normalizer.dart';
+import 'confirm_action.dart';
 import 'cover_tile.dart';
 import 'dashboard_density.dart';
 import 'dashboard_image.dart';
@@ -93,24 +94,7 @@ class _EntityCardState extends State<EntityCard> {
 
   Future<bool> _confirm(String text) async {
     final original = card;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: const Text('Confirm action'),
-        content: Text(text),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Confirm'),
-          ),
-        ],
-      ),
-    );
+    final accepted = await confirmAction(context, text);
     return mounted && accepted == true && original == card && runner.active;
   }
 

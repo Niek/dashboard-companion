@@ -1,22 +1,42 @@
+import 'package:flutter/gestures.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' show parseFragment;
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/client/ha_client.dart';
+import '../lovelace/action_runner.dart';
+import 'confirm_action.dart';
 import 'dashboard_density.dart';
 
 /// Extract visible text first, so Markdown headings also work inside HTML
-/// wrappers. No tag attributes, resources or scripts reach the renderer.
-String _visibleText(String source) {
+/// wrappers. Keep only HTTPS anchors, using Markdown's bracketed destination
+/// syntax so parentheses in tracking URLs do not end the link.
+String _visibleText(String source, {bool links = false}) {
   if (!source.contains('<') && !source.contains('&')) return source;
   final out = StringBuffer();
-  void visit(dom.Node node) {
+  void visit(dom.Node node, StringBuffer out) {
     if (node is dom.Text) {
       out.write(node.data);
       return;
     }
     final tag = node is dom.Element ? node.localName : null;
+    if (links && node is dom.Element && tag == 'a') {
+      final url = externalUrl(node.attributes['href']);
+      if (url != null) {
+        final label = StringBuffer();
+        for (final child in node.nodes) {
+          visit(child, label);
+        }
+        final text = label.toString().replaceAllMapped(
+          RegExp(r'[\\\[\]]'),
+          (m) => '\\${m[0]}',
+        );
+        out.write('[$text](<$url>)');
+        return;
+      }
+    }
     if (const {
       'script',
       'style',
@@ -43,13 +63,13 @@ String _visibleText(String source) {
     }.contains(tag);
     if (block || tag == 'br') out.writeln();
     for (final child in node.nodes) {
-      visit(child);
+      visit(child, out);
     }
     if (tag == 'td' || tag == 'th') out.write(' ');
     if (block) out.writeln();
   }
 
-  visit(parseFragment(source));
+  visit(parseFragment(source), out);
   return out.toString().trim();
 }
 
@@ -60,9 +80,11 @@ class MarkdownCard extends StatefulWidget {
     required this.title,
     required this.client,
     this.header = false,
+    this.readOnly = false,
   });
   final String content, title;
   final bool header;
+  final bool readOnly;
   final HaClient client;
 
   @override
@@ -73,6 +95,14 @@ class _MarkdownCardState extends State<MarkdownCard> {
   VoidCallback? stop;
   List<md.Node>? blocks;
   bool failed = false;
+  final links = <Uri, TapGestureRecognizer>{};
+
+  void _clearLinks() {
+    for (final link in links.values) {
+      link.dispose();
+    }
+    links.clear();
+  }
 
   @override
   void initState() {
@@ -88,6 +118,7 @@ class _MarkdownCardState extends State<MarkdownCard> {
 
   void _load() {
     stop?.call();
+    _clearLinks();
     stop = null;
     blocks = null;
     failed = false;
@@ -105,11 +136,13 @@ class _MarkdownCardState extends State<MarkdownCard> {
   }
 
   void _parse(String? value) {
+    _clearLinks();
     failed = value == null;
     try {
       blocks = value == null
           ? null
-          : md.Document(encodeHtml: false).parse(_visibleText(value));
+          : md.Document(encodeHtml: false)
+                .parse(_visibleText(value, links: true));
     } catch (_) {
       // A malformed card must not interrupt the shared socket.
       failed = true;
@@ -120,21 +153,63 @@ class _MarkdownCardState extends State<MarkdownCard> {
   @override
   void dispose() {
     stop?.call();
+    _clearLinks();
     super.dispose();
   }
 
-  TextSpan _inline(md.Node node) {
-    if (node is! md.Element) return TextSpan(text: node.textContent);
+  Future<void> _open(Uri url) async {
+    final client = widget.client;
+    final selection = client.selection;
+    final original = blocks;
+    if (await confirmAction(context, 'Open link?\n$url') != true ||
+        !mounted ||
+        widget.readOnly ||
+        original != blocks ||
+        client.closed ||
+        client.refreshing ||
+        client.selection != selection) {
+      return;
+    }
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // The platform may not have an application for this URL.
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Could not open link.')));
+    }
+  }
+
+  TextSpan _inline(md.Node node, [TapGestureRecognizer? link]) {
+    if (node is! md.Element) {
+      return TextSpan(text: node.textContent, recognizer: link);
+    }
     if (node.tag == 'br') return const TextSpan(text: '\n');
-    if (node.tag == 'img') return TextSpan(text: node.attributes['alt'] ?? '');
+    if (node.tag == 'img') {
+      return TextSpan(text: node.attributes['alt'] ?? '', recognizer: link);
+    }
+    final url = node.tag == 'a' && !widget.readOnly
+        ? externalUrl(node.attributes['href'])
+        : null;
+    if (url != null) {
+      link = links.putIfAbsent(
+        url,
+        () => TapGestureRecognizer()..onTap = () => _open(url),
+      );
+    }
     return TextSpan(
       style: switch (node.tag) {
+        'a' when url != null => TextStyle(
+          color: Theme.of(context).colorScheme.primary,
+          decoration: TextDecoration.underline,
+        ),
         'strong' => const TextStyle(fontWeight: FontWeight.w700),
         'em' => const TextStyle(fontStyle: FontStyle.italic),
         'code' => const TextStyle(fontFamily: 'monospace'),
         _ => null,
       },
-      children: node.children?.map(_inline).toList(),
+      children: node.children?.map((child) => _inline(child, link)).toList(),
     );
   }
 

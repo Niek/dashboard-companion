@@ -38,6 +38,17 @@ bool dynamicValue(dynamic value) {
   return false;
 }
 
+Uri? externalUrl(Object? value) {
+  final uri = value is String ? Uri.tryParse(value) : null;
+  if (uri == null ||
+      !uri.isScheme('https') ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return uri;
+}
+
 bool validAction(dynamic raw) {
   if (raw is! Json || dynamicValue(raw)) return false;
   final confirmation = raw['confirmation'];
@@ -59,14 +70,7 @@ bool validAction(dynamic raw) {
     case 'navigate':
       return fields(['navigation_path']) && raw['navigation_path'] is String;
     case 'url':
-      final uri = raw['url_path'] is String
-          ? Uri.tryParse(raw['url_path'])
-          : null;
-      return fields(['url_path']) &&
-          uri != null &&
-          uri.isScheme('https') &&
-          uri.host.isNotEmpty &&
-          uri.userInfo.isEmpty;
+      return fields(['url_path']) && externalUrl(raw['url_path']) != null;
     case 'perform-action' || 'call-service':
       final legacy = raw['action'] == 'call-service';
       final key = legacy ? 'service' : 'perform_action';

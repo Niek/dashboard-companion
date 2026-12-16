@@ -244,6 +244,8 @@ class _LovelaceViewState extends State<LovelaceView>
     if (card.kind == 'markdown') {
       return MarkdownCard(
         header: card == header,
+        // Like URL actions, opening a link does not write to Home Assistant.
+        readOnly: card.spec.inheritedReadOnly,
         client: widget.actions.client,
         content: card.source['content'] as String,
         title: label(card.source['title']),

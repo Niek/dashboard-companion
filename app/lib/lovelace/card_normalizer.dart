@@ -198,7 +198,7 @@ class CardNormalizer {
       issues.add('Missing fields or dynamic content');
     }
     if (kind == 'markdown') {
-      issues.add('Text only, no interactive links or embedded media');
+      issues.add('HTTPS links only, no embedded media');
     }
     if (readOnly) issues.add('Read-only parent');
     for (final field in source.keys.where(gestures.contains)) {

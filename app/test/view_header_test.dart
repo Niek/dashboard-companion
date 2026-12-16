@@ -66,6 +66,20 @@ void main() {
     (w) => w is RichText && w.text.toPlainText() == text,
   );
 
+  testWidgets('read-only mode allows confirmed links without enabling writes', (
+    t,
+  ) async {
+    await showView(t, content: '{{ parcels }}');
+    client.emit!('<a href="https://example.org/parcel">volgen</a>');
+    await t.pumpAndSettle();
+    await t.tapOnText(find.textRange.ofSubstring('volgen'));
+    await t.pumpAndSettle();
+    expect(find.text('Open link?\nhttps://example.org/parcel'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(client.calls, 0);
+  });
+
   testWidgets('centered header keeps live Markdown aligned across updates', (
     t,
   ) async {
