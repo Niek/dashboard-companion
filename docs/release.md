@@ -1,6 +1,6 @@
 # Releasing Dashboard Companion
 
-Run [the release script](../tool/release.mjs) from the repository root on macOS with Node.js 22 or later. It has no npm dependencies. Routine releases target Google Play Internal and Open testing (`beta`) and TestFlight Internal and Public Beta. The script leaves production, store listings, tester lists and public invitation settings alone.
+Run [the release script](../tool/release.mjs) from the repository root on macOS with Node.js 22 or later. It has no npm dependencies. Routine releases target Google Play Internal and Open testing (`beta`), a public APK on GitHub Releases and TestFlight Internal and Public Beta. The script leaves production, store listings, tester lists and public invitation settings alone.
 
 ## Plan a release
 
@@ -22,6 +22,13 @@ The script requires a clean checkout of the latest `main` or a detached worktree
 
 - **Google Play** — Build a fresh AAB, check package, version, signature and pinned upload certificate, preview the upload and publish to Internal. Check the promotion plan before replacing Open testing. Unexpected releases and changes that would cancel a pending review stop the run.
 - **TestFlight** — Archive with automatic signing, verify the signature, bundle, team and version, then upload with the [export options](../app/ios/TestFlightExportOptions.plist). Allow ten minutes for processing. The script uses the app’s current encryption declaration, fills missing en-GB What to Test, enables notifications, assigns Public Beta and submits for review when ready. Internal membership is checked separately.
+- **GitHub Releases** — After store submissions, Android releases use `gplay releases generated` to download [Google Play’s signed universal APK](https://support.google.com/googleplay/android-developer/answer/9842756). The script stages it and the public release notes in a draft, then pushes a lightweight `vX.Y.Z` tag on the version commit. The [tag workflow](../.github/workflows/release.yml) checks the draft, Play certificate, package, version and build before publishing. The APK can go live while store review is pending. An iOS-only release skips this step.
+
+## iOS export compliance
+
+The preview shows the iOS declaration state. Before bumping a version or publishing to either store, a release that includes iOS requires one active, approved French declaration for this app and a valid compliance code. If Apple is still reviewing it, rerun the preview after approval. Android-only releases skip this check.
+
+The script reads the code from App Store Connect on each run, supplies it to Xcode through a temporary build configuration and checks the signed app’s Info.plist before upload. It checks the build’s declaration before TestFlight distribution and links the approved declaration if missing. A conflicting declaration or a build marked exempt stops distribution. Review the declaration again if the app’s cryptography changes.
 
 ## Check or resume
 
@@ -34,6 +41,10 @@ node tool/release.mjs --resume --notes "Original release notes"
 After an interruption, check the exact version and build before retrying. A new `--patch` creates another version. Resume skips completed steps and waits for existing Apple uploads. Existing TestFlight notes are preserved. A fresh upload requires the original version commit at the tip of `main`. If a push failed, inspect the local commit and remote before pushing that commit. If an upload timed out, confirm the store has finished recording it before retrying. Investigate failed Apple uploads, unexpected Play releases or a consumed code in the relevant console.
 
 The report separates hosted CI for the version commit from store states. A nonzero exit can mean that verification is incomplete. Play’s `completed` rollout can still be waiting for review. If the lifecycle response is empty, quota-limited or inconclusive, use the console link printed for that track. Avoid repeated queries. Check the public invitations separately before announcing availability.
+
+Check [GitHub Releases](https://github.com/Niek/dashboard-companion/releases) and the tag workflow separately. Verify the exact tag and download `Dashboard-Companion.apk`. The [latest APK link](https://github.com/Niek/dashboard-companion/releases/latest/download/Dashboard-Companion.apk) works after the first publication.
+
+If Play has not generated the universal APK yet, wait and resume. The script reuses a matching draft and pushes a missing tag on the original version commit. A tag alone cannot supply the APK. For a failed tag workflow, fix the cause and rerun the original job. If the workflow itself needed a fix, the rerun still uses the tagged workflow. Run **GitHub Release** from `main` with the original tag as input to verify and publish the existing draft. Never move a release tag.
 
 ## Set up the release Mac
 

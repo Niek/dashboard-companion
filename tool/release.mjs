@@ -4,9 +4,12 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { verifyArchive, verifyBundle } from './release/artifacts.mjs';
+import { requireApproval, withExportConfig } from './release/encryption.mjs';
+import { githubReleases } from './release/github.mjs';
 import { playStore } from './release/play.mjs';
 import { appleKey, appleRequest, testFlight } from './release/testflight.mjs';
 import { prepareTools, workflowVersions } from './release/toolchain.mjs';
@@ -21,13 +24,14 @@ export const app = Object.freeze({
   pkg: 'nl.niek.dashboardcompanion', publisher: 'doorbell-play-publisher',
   uploadCertificate: '7C:B3:06:A7:FF:B4:93:02:D7:E9:94:D8:FB:73:3F:10:9F:17:7E:41:4F:B0:9B:28:10:2E:87:9F:17:D4:B8:3C',
   appleId: '6846345472', team: 'N577R5DT64', externalGroup: 'Public Beta',
-  nonExemptEncryption: false, locale: 'en-GB',
+  name: 'Dashboard Companion', repo: 'Niek/dashboard-companion',
+  internalStates: ['READY_FOR_BETA_TESTING', 'IN_BETA_TESTING'], locale: 'en-GB',
   console: { internal: consoleUrl + '/tracks/4699089780327704641?tab=testers', beta: consoleUrl + '/publishing' },
 });
 
 const usage = `Dashboard Companion releases (Node 22+, macOS)
   node tool/release.mjs --dry-run                      Preview the next patch and changes
-  node tool/release.mjs --patch --notes "Changes"      Test, bump, push and release
+  node tool/release.mjs --patch --notes "Changes"      Test, bump, push and release (Android also tags for GitHub)
   node tool/release.mjs --resume --notes "Changes"     Finish the current pushed release
   node tool/release.mjs --status                       Read current build and group states
   node tool/release.mjs --prepare-tools                Cache workflow SDKs
@@ -66,12 +70,13 @@ export function nextPatch(current, playNext, appleHighest) {
 }
 
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const github = githubReleases(app, git);
 let buildEnv;
 const run = (cmd, ...args) => {
   try { execFileSync(cmd, args, { cwd: dir, stdio: 'inherit', env: buildEnv }); }
   catch { throw Error(`${cmd} ${args[0]} failed`); } // Never log Xcode auth arguments.
 };
-const subject = t => `Bump Dashboard Companion to ${t.version} (${t.build})`;
+const subject = t => `Bump ${app.name} to ${t.version} (${t.build})`;
 
 function assertMain() {
   // A temporary detached worktree is safe only at the exact origin/main commit.
@@ -120,20 +125,22 @@ function bump(text, target, opts) {
   return git('rev-parse', 'HEAD');
 }
 
-function buildIos(key, target, check) {
+function buildIos(key, target, check, declaration) {
   const auth = ['-allowProvisioningUpdates', '-authenticationKeyPath', key.path,
     '-authenticationKeyID', key.keyId, '-authenticationKeyIssuerID', key.issuer];
   run('flutter', 'build', 'ios', '--release', '--config-only', '--no-codesign', '--no-pub');
-  run('xcodebuild', '-quiet', 'archive', '-workspace', 'ios/Runner.xcworkspace', '-scheme', 'Runner',
-    '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', archive,
-    ...auth, 'DEVELOPMENT_TEAM=' + app.team, 'CODE_SIGN_STYLE=Automatic');
-  verifyArchive(archive, app, target);
+  withExportConfig(declaration, file => {
+    run('xcodebuild', '-quiet', 'archive', '-workspace', 'ios/Runner.xcworkspace', '-scheme', 'Runner',
+      '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-archivePath', archive,
+      '-xcconfig', file, ...auth, 'DEVELOPMENT_TEAM=' + app.team, 'CODE_SIGN_STYLE=Automatic');
+  });
+  verifyArchive(archive, app, target, declaration);
   check();
   run('xcodebuild', '-exportArchive', '-archivePath', archive, '-exportPath', join(dir, 'build/ios/testflight'),
     '-exportOptionsPlist', 'ios/TestFlightExportOptions.plist', ...auth);
 }
 
-async function report(target, play, apple, sha) {
+async function report(target, play, apple, sha, waitForGithub = false) {
   let ok = true;
   if (play) {
     try {
@@ -145,14 +152,20 @@ async function report(target, play, apple, sha) {
       console.error('Google Play', error.message);
       ok = false;
     }
+    try {
+      console.log('GitHub Release', await github.downloadUrl(target, sha, waitForGithub && sleep));
+    } catch (error) {
+      console.error('GitHub Release', error.message);
+      ok = false;
+    }
   }
   if (apple) {
     try {
       const result = await apple.status(target, await apple.groups());
       console.log('TestFlight', result);
       ok = ok && result.state === 'VALID' && result.internal && result.external && result.notes &&
-        result.autoNotifyEnabled && result.encryption === app.nonExemptEncryption &&
-        ['READY_FOR_BETA_TESTING', 'IN_BETA_TESTING'].includes(result.internalBuildState) &&
+        result.autoNotifyEnabled && result.encryption === true && result.declarationLinked &&
+        app.internalStates.includes(result.internalBuildState) &&
         ['WAITING_FOR_BETA_REVIEW', 'IN_BETA_REVIEW', 'BETA_APPROVED', 'IN_BETA_TESTING'].includes(result.externalBuildState);
     } catch (error) {
       console.error('TestFlight', error.message);
@@ -160,8 +173,8 @@ async function report(target, play, apple, sha) {
     }
   }
   try {
-    console.log('Hosted CI for', sha, execFileSync('gh', ['run', 'list', '--repo', 'Niek/dashboard-companion', '--commit', sha,
-      '--json', 'status,conclusion,name,url'], { encoding: 'utf8', stdio: 'pipe' }).trim());
+    console.log('Hosted CI for', sha, execFileSync('gh', ['run', 'list', '--repo', app.repo, '--commit', sha,
+      '--json', 'status,conclusion,name,headBranch,url'], { encoding: 'utf8', stdio: 'pipe' }).trim());
   } catch { console.warn('Check hosted CI for ' + sha); }
   if (!ok) throw Error('Some destinations are incomplete or unverified. Check the report before resuming.');
 }
@@ -179,7 +192,7 @@ async function main(opts) {
   }
   const text = readFileSync(pubspec, 'utf8');
   const current = parseVersion(text);
-  console.log('Dashboard Companion', current, 'HEAD', commit);
+  console.log(app.name, current, 'HEAD', commit);
   if (opts.mode === 'verify-artifacts') {
     if (opts.android) verifyBundle(aab, app, current);
     if (opts.ios) verifyArchive(archive, app, current);
@@ -204,12 +217,21 @@ async function main(opts) {
     if (git('log', '-1', '--format=%s', bumpCommit) !== subject(current)) throw Error('Expected a release commit');
     target.previous = parseVersion(git('show', bumpCommit + '^:app/pubspec.yaml')).build;
   }
-  const android = opts.android ? play.plan(play.tracks(), target) : null;
   const ios = opts.ios ? await apple.inspect(target) : null;
-  console.log('Release plan', { target, android, ios: ios?.state, workflow: workflowVersions(root) });
+  const declaration = ios ? await apple.declaration() : null;
+  const tag = opts.android ? github.plan(target, patch ? null : bumpCommit) : null;
+  console.log('Release plan', {
+    target, github: tag, ios: ios?.state, encryption: declaration?.state, workflow: workflowVersions(root),
+  });
+  const android = opts.android ? play.plan(play.tracks(), target) : null;
+  if (android) console.log('Google Play', android);
   if (ios && !['ABSENT','PROCESSING','VALID'].includes(ios.state)) throw Error('Review failed Apple upload before proceeding');
   if (android?.upload && !patch && play.nextCode() > target.build) throw Error('Play build number already used. Check Play Console.');
   if (opts.dry) return;
+  if (ios) {
+    requireApproval(declaration);
+    if (ios.encryption === false) throw Error('This build declares exempt encryption. Check App Store Connect.');
+  }
   if (patch && !opts.notes && process.stdin.isTTY) {
     const prompt = createInterface({ input: process.stdin, output: process.stdout });
     try { opts.notes = (await prompt.question('English (UK) release notes: ')).trim(); }
@@ -235,11 +257,19 @@ async function main(opts) {
     play.publish(target, android.upload ? aab : null, opts.notes, check);
   }
   if (ios) {
-    if (ios.state === 'ABSENT' && (await apple.inspect(target)).state === 'ABSENT') buildIos(key, target, check);
+    if (ios.state === 'ABSENT' && (await apple.inspect(target)).state === 'ABSENT') buildIos(key, target, check, declaration);
     check();
     await apple.distribute(target, groups, opts.test || opts.notes);
   }
-  await report(target, opts.android && play, opts.ios && apple, releaseCommit);
+  let pushedTag = false;
+  if (android) {
+    try { pushedTag = await github.publish(target, releaseCommit, opts.notes, play, check); }
+    catch (error) {
+      console.error('GitHub Release:', error.message);
+      process.exitCode = 1;
+    }
+  }
+  await report(target, opts.android && play, opts.ios && apple, releaseCommit, pushedTag);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

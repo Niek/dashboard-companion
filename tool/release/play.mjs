@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 function gplay(args) {
   try {
@@ -15,6 +16,18 @@ export function playStore(app, run = gplay) {
   const tracks = () => json('tracks', 'list').tracks;
   const releases = (list, track) => list.find(t => t.track === track)?.releases ?? [];
 
+  async function downloadApk(target, dest, wait = sleep) {
+    const version = ['--version-code', String(target.build)];
+    for (const delay of [0, 10000, 20000, 30000]) {
+      if (delay) await wait(delay);
+      const { generatedApks = [] } = json('releases', 'generated', 'list', ...version);
+      if (generatedApks.length > 1) throw Error('Multiple Play signing keys. Review the APK signing certificate.');
+      const id = generatedApks[0]?.generatedUniversalApk?.downloadId;
+      if (id) return call('releases', 'generated', 'download', id, ...version, '--dest', dest);
+    }
+    throw Error('Play has not generated a universal APK yet. Check Play before resuming.');
+  }
+
   function nextCode() {
     run(['auth', 'status', ...account]);
     const next = Number(call('releases', 'version-code', 'next'));
@@ -30,7 +43,8 @@ export function playStore(app, run = gplay) {
       const codes = row?.versionCodes;
       if (rows.length !== 1 || row?.status !== 'completed' || codes?.length !== 1 ||
           ![target.build, target.previous].includes(Number(codes[0]))) {
-        throw Error(`Unexpected ${track} release. Check Play Console before replacing it.`);
+        const actual = rows.map(r => `${r.versionCodes?.join(',')} (${r.status})`).join(', ');
+        throw Error(`Unexpected ${track} release: ${actual}. Expected completed build ${target.previous} or ${target.build}. Check Play Console before replacing it.`);
       }
       return Number(codes[0]) === target.build;
     };
@@ -91,5 +105,5 @@ export function playStore(app, run = gplay) {
       return row;
     });
   }
-  return { nextCode, tracks, plan, publish, status };
+  return { nextCode, tracks, plan, publish, status, downloadApk };
 }
