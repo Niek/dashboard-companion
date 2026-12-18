@@ -1,0 +1,1 @@
+Turn an iPad into a fast Home Assistant wall panel. Use your existing dashboard, switch views in a tap and take the same controls with you on iPhone.

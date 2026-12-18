@@ -1,0 +1,22 @@
+Put your Home Assistant dashboard on the kitchen wall. Check the weather over breakfast, turn off the upstairs lights and pause the music on your way out.
+
+Dashboard Companion draws supported Lovelace cards natively on iPad and iPhone. Your dashboard opens without loading a web page, and a single tap takes you from one view to the next.
+
+A shared iPad
+Give everyone easy access to the controls they use most. For a display everyone can see without changing the heating or lights, choose read-only mode. It leaves the readings visible and disables device controls.
+
+A dashboard in your pocket
+Open the same views on iPhone. Drag a blind to the right height, turn down a speaker or refresh a doorbell snapshot and pinch to zoom in.
+
+Start with what you have
+Pick an existing Lovelace or Areas dashboard. If you haven’t built one yet, Home automatically groups your devices by floor and room. Browse them as tiles or a list.
+
+At home and away
+With local and public addresses saved, the app tries both at once and uses the first to sign in successfully. If the connection drops, the last view stays visible and read-only while the app reconnects.
+
+Try it offline
+Choose Offline replay on the sign-in screen to explore a sample home. To control your own devices, sign in to your Home Assistant server. The app connects directly, with no extra account, ads or analytics.
+
+Camera cards show still images. Live video, custom themes and most third-party cards aren’t supported. Read-only mode doesn’t lock the device into the app.
+
+Dashboard Companion is independent and open source. It is not affiliated with the Home Assistant project.

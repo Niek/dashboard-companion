@@ -1,1 +1,1 @@
-Browse and control Home Assistant dashboards on your phone or wall panel.
+Fast, native Home Assistant dashboards built for wall panels and tablets

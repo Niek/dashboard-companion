@@ -1,15 +1,25 @@
-Turn a phone, tablet or wall panel into a dashboard for your Home Assistant installation. Check the kitchen temperature, dim the living room lights or close the blinds from one screen.
+Turn a spare Android tablet into a fast Home Assistant wall panel. Open the dashboard you already use, tap straight into Lights and dim the kitchen pendant on your way past.
 
-Browse by room
-Home groups your devices and sensors by floor and area. Switch between a list and a grid, tap a tile for details or tap its icon to toggle a supported device.
+Dashboard Companion draws supported Lovelace cards natively. There’s no web page to load before you can see your controls.
 
-Use your own dashboards
-Open an existing Lovelace dashboard or browse an Areas dashboard one room at a time. Dashboard Companion renders supported cards natively. Some custom cards and actions are unavailable.
+How fast is it?
+In our wall panel test, all six tiles showed their values in 2 seconds from a cold start. Switching from Lights to Fans took 149 milliseconds.
 
-Set up a shared screen
-Choose read-only mode for a display panel. If the connection drops, the last view stays visible while the app reconnects.
+We measured each task six times on one Android wall panel in read-only mode and took the median. The test server had 2,000 helpers. Speed varies with your device, connection and dashboard.
 
-Try it offline
-Choose Offline replay on the sign-in screen to explore sample devices without a server. To control your own home, connect to your Home Assistant server and sign in with your existing account.
+Made for the wall
+• Set your dashboard to open after Android restarts. Some devices need to be unlocked first.
+• Use read-only mode to show the forecast, room temperatures and power use on a shared screen.
+• If the connection drops, the last view stays visible while the app reconnects. Controls are disabled until it’s back online.
 
-Dashboard Companion is an independent, open-source app. It is not affiliated with the Home Assistant project.
+Your dashboard, your layout
+Choose an existing Lovelace or Areas dashboard. If you haven’t built one yet, Home groups devices by floor and room automatically. Switch between tiles and a list on your phone or tablet.
+
+Drag the blinds halfway down, adjust the heating or skip a track. Refresh a doorbell snapshot and pinch to zoom in.
+
+Try it before you mount it
+Choose Offline replay on the sign-in screen to explore a sample home with 50 or 2,000 entities. To control your own devices, sign in to your Home Assistant server. The app connects directly, with no extra account, ads or analytics.
+
+Camera cards show still images. Live video, custom themes and most third-party cards aren’t supported. Read-only mode doesn’t lock the device into the app.
+
+Dashboard Companion is independent and open source. It is not affiliated with the Home Assistant project.

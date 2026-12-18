@@ -1,0 +1,1 @@
+lovelace,wall,tablet,native,smart,automation,lights,blinds,thermostat,weather,sensors,rooms,music

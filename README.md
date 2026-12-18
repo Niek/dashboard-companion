@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="300" alt="Home view in light mode with kitchen, living room and bedroom tiles grouped by floor">
-  <img src="docs/screenshots/lovelace.png" width="300" alt="Living room Lovelace dashboard in dark mode with sliders for ceiling light brightness and garden blinds">
+  <a href="docs/screenshots/lovelace.png"><img src="docs/screenshots/lovelace.png" width="69%" alt="Wall panel in dark mode with weather, music, lighting and blind controls"></a>
+  <a href="docs/screenshots/home.png"><img src="docs/screenshots/home.png" width="26%" alt="Home on a phone in light mode with devices grouped by room and floor"></a>
 </p>
 
 ## Why Dashboard Companion?
