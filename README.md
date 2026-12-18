@@ -15,8 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/lovelace.png"><img src="docs/screenshots/lovelace.png" width="69%" alt="Wall panel in dark mode with weather, music, lighting and blind controls"></a>
-  <a href="docs/screenshots/home.png"><img src="docs/screenshots/home.png" width="26%" alt="Home on a phone in light mode with devices grouped by room and floor"></a>
+  <a href="design/store/preview.jpg"><img src="design/featureGraphic.png" width="100%" alt="Built for wall panels. Fast, native dashboards for Home Assistant. View the screenshot gallery."></a>
 </p>
 
 ## Why Dashboard Companion?
@@ -64,6 +63,7 @@ To try the app without a server, select **50 entities** or **2,000 entities** un
 - [Shelly Wall Display setup](docs/shelly.md) — install the APK and open it automatically after a reboot
 - [Wall panel benchmarks](benchmark.md) — full timings and test methodology
 - [Development guide](docs/development.md) — building, testing and inspecting dashboards (Flutter · Android 8.1+ · iOS 15+)
+- [Support](SUPPORT.md) — get help or report a bug
 - [Privacy policy](PRIVACY.md)
 
 ## License

@@ -1,1 +1,1 @@
-https://github.com/Niek/dashboard-companion/issues
+https://github.com/Niek/dashboard-companion/blob/main/SUPPORT.md

@@ -12,6 +12,7 @@ import '../core/models/entity.dart';
 import '../core/timing.dart';
 import '../state/layout_cache.dart';
 import '../state/session.dart';
+import 'app_link.dart';
 import 'feed.dart';
 import 'home.dart';
 
@@ -604,6 +605,18 @@ class _LoginState extends State<Login> with WidgetsBindingObserver {
                       ],
                     ),
                   ],
+                  if (!busy)
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      children: [
+                        for (final link in AppLink.values)
+                          TextButton(
+                            onPressed: () => link.open(context),
+                            child: Text(link.label),
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),

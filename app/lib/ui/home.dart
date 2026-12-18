@@ -8,6 +8,7 @@ import '../core/timing.dart';
 import '../lovelace/action_runner.dart';
 import '../lovelace/auto_dashboard.dart';
 import '../lovelace/card_normalizer.dart';
+import 'app_link.dart';
 import 'dashboard_density.dart';
 import 'entity_card.dart';
 import 'icons/mdi.dart';
@@ -499,6 +500,11 @@ class _HomePageState extends State<HomePage> {
                   PopupMenuItem(
                     value: _picker,
                     child: const Text('Dashboards'),
+                  ),
+                for (final link in AppLink.values)
+                  PopupMenuItem(
+                    value: () => link.open(context),
+                    child: Text(link.label),
                   ),
                 PopupMenuItem(
                   value: widget.logout,
